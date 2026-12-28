@@ -1,4 +1,5 @@
 """API sans réseau : jeton interne, outils tolérants aux erreurs du LLM, garde-fou des montants, nettoyage vocal."""
+import asyncio
 import os
 
 import pytest
@@ -42,6 +43,8 @@ def test_garde_fou_montants():
     assert main.montants_non_verifies(ok, "session-test") == []
     assert main.montants_non_verifies("Je vous l'offre à 1\u202f000,00 MAD.", "session-test") == [1000]
     assert main.montants_non_verifies("Le total est de 8940 MAD.", "autre-session") == [8940]
+    assert main.montants_non_verifies("Je vous la laisse à cinq cents dirhams la nuit.", "session-test") == ["cinq cents dirhams"]
+    assert main.montants_non_verifies("Le solde se règle en dirhams, pour trois nuits.", "session-test") == []
 
 
 @pytest.mark.parametrize("brut,attendu", [
@@ -52,6 +55,16 @@ def test_garde_fou_montants():
     ("Du 10 au 13 février 2027.", "Du 10 au 13 février 2027.")])
 def test_nettoyage_vocal(brut, attendu):
     assert voice.nettoyer_pour_voix(brut) == attendu
+
+
+def test_voix_trop_lente_declenche_le_secours(monkeypatch):
+    async def lente(_):
+        await asyncio.sleep(5)
+        yield b"mp3"
+    monkeypatch.setattr(main, "DELAI_VOIX_S", 0.05)
+    monkeypatch.setattr(voice, "synthetiser", lente)
+    main.TOURS["tour-lent"] = {"reponse": "Bonjour."}
+    assert client.get("/api/tts/tour-lent").status_code == 502
 
 
 def test_audio_trop_court_et_hote_inconnu():

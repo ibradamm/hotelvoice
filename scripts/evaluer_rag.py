@@ -25,6 +25,12 @@ DANS_LE_SUJET = {
     "Mon père est en fauteuil roulant, est-ce adapté ?": "Accessibilité",
     "Faut-il payer un acompte ?": "Acompte et paiement",
     "Est-ce qu'on peut fumer dans la chambre ?": "Tabac",
+    # Questions ajoutées après le réglage du seuil, pour le vérifier sur des formulations nouvelles
+    "Jusqu'à quelle heure peut-on dîner ?": "Restaurant Le Safran",
+    "Avez-vous un lit pour mon bébé ?": "Enfants",
+    "Le devis est valable combien de temps ?": "Validité des devis",
+    "Est-ce qu'il y a internet dans les chambres ?": "Équipements communs à toutes les chambres",
+    "Proposez-vous des balades autour de Marrakech ?": "Excursions",
 }
 HORS_SUJET = [
     "Qui a gagné la Coupe du monde de football ?",
@@ -33,6 +39,16 @@ HORS_SUJET = [
     "Explique-moi la théorie de la relativité.",
     "Quelle est la capitale de l'Australie ?",
     "Comment réparer le moteur de ma moto ?",
+    "Raconte-moi une blague sur les politiciens.",
+    "Quels sont les symptômes de la grippe ?",
+]
+
+# (question précédente, question courte, section attendue)
+ENCHAINEMENTS = [
+    ("Quel est le prix d'une Chambre Deluxe Patio pour deux adultes, avec le petit-déjeuner ?", "Puis-je venir avec mon chien ?", "Animaux"),
+    ("Quels sont les horaires du spa ?", "Et la piscine ?", "Piscine"),
+    ("Combien coûte le petit-déjeuner ?", "Et pour les enfants ?", "Options payantes"),
+    ("Quelles sont les conditions d'annulation ?", "Et trois jours avant ?", "Annulation et remboursement"),
 ]
 
 if __name__ == "__main__":
@@ -52,5 +68,11 @@ if __name__ == "__main__":
         ok = r["score"] < SEUIL
         ecartees += ok
         print(f"{'OK  ' if ok else 'RATE'} hors sujet score max={r['score']:.2f} ({r['section']})  {question}")
-    print(f"\nSections retrouvées : {trouvees}/{len(DANS_LE_SUJET)} ; hors sujet écartés : {ecartees}/{len(HORS_SUJET)}")
-    sys.exit(trouvees < len(DANS_LE_SUJET) or ecartees < len(HORS_SUJET))
+    suivies = 0
+    for precedente, question, attendue in ENCHAINEMENTS:
+        sections = [e["section"] for e in base.chercher(question, precedente)]
+        suivies += attendue in sections
+        print(f"{'OK  ' if attendue in sections else 'RATE'} enchaînement  {question}  -> {sections}")
+    print(f"\nEnchaînements réussis : {suivies}/{len(ENCHAINEMENTS)}")
+    print(f"Sections retrouvées : {trouvees}/{len(DANS_LE_SUJET)} ; hors sujet écartés : {ecartees}/{len(HORS_SUJET)}")
+    sys.exit(trouvees < len(DANS_LE_SUJET) or ecartees < len(HORS_SUJET) or suivies < len(ENCHAINEMENTS))

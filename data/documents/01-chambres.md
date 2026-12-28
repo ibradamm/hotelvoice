@@ -19,4 +19,4 @@ La Suite Royale mesure 80 m² et accueille jusqu'à 4 personnes. Elle comprend d
 Toutes les chambres disposent de la climatisation, du Wi-Fi gratuit, d'un coffre-fort, d'un minibar, d'une machine à café et de produits de toilette à la fleur d'oranger.
 
 ## Accessibilité
-Deux Chambres Classiques du rez-de-chaussée sont accessibles aux personnes à mobilité réduite, avec douche de plain-pied. La terrasse du toit est accessible uniquement par un escalier.
+Deux Chambres Classiques du rez-de-chaussée sont accessibles en fauteuil roulant et adaptées aux personnes à mobilité réduite, avec douche de plain-pied. La terrasse du toit est accessible uniquement par un escalier.

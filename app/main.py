@@ -3,6 +3,7 @@ import truststore
 
 truststore.inject_into_ssl()  # utilise les certificats de Windows (compatible antivirus, TLS toujours vérifié)
 
+import asyncio
 import base64
 import io
 import json
@@ -28,6 +29,7 @@ from app import hotel, rag, voice
 RACINE = Path(__file__).parent.parent
 load_dotenv(RACINE / ".env")
 TAILLE_AUDIO_MAX = 20 * 1024 * 1024
+DELAI_VOIX_S = 8
 REPONSE_MONTANT_NON_VERIFIE = ("Je préfère ne pas vous annoncer un montant que je n'ai pas vérifié. "
                                "Donnez-moi vos dates, le type de chambre et le nombre de personnes, "
                                "et je calculerai un devis officiel.")
@@ -79,10 +81,8 @@ def tour_de(turn_id: str) -> dict:
 def rag_search(question: str = Body(), sessionId: str = Body(), turnId: str = Body()):
     debut = time.perf_counter()
     session = SESSIONS.ouvrir(sessionId, {"precedente": "", "montants": set()})
-    # « Et pour les enfants ? » n'a de sens qu'avec la question précédente.
-    requete = f"{session['precedente']} {question}" if len(question.split()) <= 6 else question
+    extraits = ETAT["rag"].chercher(question, session["precedente"])
     session["precedente"] = question
-    extraits = ETAT["rag"].chercher(requete)
     tour = tour_de(turnId)
     tour["sources"] = extraits
     tour["rag_ms"] = round((time.perf_counter() - debut) * 1000)
@@ -142,14 +142,18 @@ def _nombre(brut: str) -> int:
 
 
 MONTANT = re.compile(r"(\d[\d\s\u00a0\u202f.,]*)\s*(?:MAD|DH|dirhams?|€|euros?)", re.I)
+# « cinq cents dirhams » : un montant en lettres n'est pas vérifiable, il est donc refusé.
+MONTANT_EN_LETTRES = re.compile(r"\b((?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|"
+                                r"vingts?|trente|quarante|cinquante|soixante|cents?|mille|un|et)(?:[\s-]+))+(?:MAD|dirhams?|euros?)", re.I)
 MONTANTS_DOCUMENTS = {_nombre(m) for f in (hotel.DATA / "documents").glob("*.md")
                       for m in MONTANT.findall(f.read_text(encoding="utf-8"))}
 
 
-def montants_non_verifies(reponse: str, session_id: str) -> list[int]:
+def montants_non_verifies(reponse: str, session_id: str) -> list:
     """Montants cités qui ne viennent ni des documents ni d'un devis calculé pendant la session."""
     officiels = MONTANTS_DOCUMENTS | SESSIONS.get(session_id, {}).get("montants", set())
-    return [n for n in map(_nombre, MONTANT.findall(reponse)) if n not in officiels]
+    return ([n for n in map(_nombre, MONTANT.findall(reponse)) if n not in officiels]
+            + [m.group(0) for m in MONTANT_EN_LETTRES.finditer(reponse)])
 
 
 # --- API de l'interface -------------------------------------------------------------------------
@@ -221,7 +225,8 @@ async def api_tts(turn_id: str):
         raise HTTPException(404, "Réponse inconnue.")
     flux = voice.synthetiser(TOURS[turn_id]["reponse"])
     try:
-        premier = await anext(flux)  # une panne est signalée avant de commencer la lecture
+        # Panne ou lenteur : l'erreur part avant la lecture et le navigateur prend le relais avec sa propre voix.
+        premier = await asyncio.wait_for(anext(flux), DELAI_VOIX_S)
     except Exception:
         raise HTTPException(502, "Synthèse vocale indisponible.")
 

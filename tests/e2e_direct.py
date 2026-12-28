@@ -18,7 +18,7 @@ API = "http://127.0.0.1:8000"
 SCENARIOS = {
     # nom: [(question, vérification sur la réponse JSON, description)]
     "rag": [("À quelle heure est servi le petit-déjeuner ?",
-             lambda r: "7" in r["reponse"] and "10" in r["reponse"] and any(s["section"] == "Petit-déjeuner" for s in r["sources"]), "horaire issu du document")],
+             lambda r: ("7" in r["reponse"] or "sept" in r["reponse"]) and ("10" in r["reponse"] or "dix" in r["reponse"]) and any(s["section"] == "Petit-déjeuner" for s in r["sources"]), "horaire issu du document")],
     "outils": [
         ("Bonjour, avez-vous une chambre pour deux adultes du 10 au 13 février 2027 ?",
          lambda r: any(o["nom"] == "verifier_disponibilites" and o["sortie"]["succes"] for o in r["outils"]), "outil disponibilités appelé"),

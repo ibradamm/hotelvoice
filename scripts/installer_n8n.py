@@ -59,8 +59,8 @@ def importer(env: dict):
     modeles = {n["name"]: n for n in workflow["nodes"]}
     modeles["Gemini"]["parameters"]["modelName"] = env["GEMINI_MODEL"]
     modeles["Groq (secours)"]["parameters"]["model"] = env["GROQ_MODEL"]
-    if not env["GEMINI_API_KEY"]:
-        print("GEMINI_API_KEY absente : Groq devient le modèle principal.")
+    if env.get("LLM_PRINCIPAL") == "groq" or not env["GEMINI_API_KEY"]:
+        print("Modèle principal : Groq (Gemini en secours).")
         liens = workflow["connections"]
         liens["Gemini"]["ai_languageModel"][0][0]["index"] = 1
         liens["Groq (secours)"]["ai_languageModel"][0][0]["index"] = 0
