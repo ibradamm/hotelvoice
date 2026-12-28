@@ -235,7 +235,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ arrivee: $fromAI('arrivee', `Date d'arrivée au format AAAA-MM-JJ`, 'string'), depart: $fromAI('depart', `Date de départ au format AAAA-MM-JJ`, 'string'), personnes: $fromAI('personnes', `Nombre total de personnes`, 'number') }) }}",
+        "jsonBody": "={{ JSON.stringify({ arrivee: $fromAI('arrivee', `Date d'arrivée au format AAAA-MM-JJ`, 'string'), depart: $fromAI('depart', `Date de départ au format AAAA-MM-JJ. « du 10 au 13 février » : départ le 13 février, même mois que l'arrivée`, 'string'), personnes: $fromAI('personnes', `Nombre total de personnes`, 'number') }) }}",
         "options": {},
         "sendHeaders": true,
         "headerParameters": {
@@ -275,7 +275,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ type_chambre: $fromAI('type_chambre', `classique, deluxe, suite_junior ou suite_royale`, 'string'), arrivee: $fromAI('arrivee', `Date d'arrivée au format AAAA-MM-JJ`, 'string'), depart: $fromAI('depart', `Date de départ au format AAAA-MM-JJ`, 'string'), adultes: $fromAI('adultes', `Nombre d'adultes`, 'number'), enfants: $fromAI('enfants', `Nombre d'enfants de moins de 12 ans, 0 si aucun`, 'number'), petit_dejeuner: $fromAI('petit_dejeuner', `true si le client veut le petit-déjeuner, sinon false`, 'boolean'), trajets_transfert: $fromAI('trajets_transfert', `Nombre de trajets aéroport demandés : 0, 1 ou 2`, 'number') }) }}",
+        "jsonBody": "={{ JSON.stringify({ type_chambre: $fromAI('type_chambre', `classique, deluxe, suite_junior ou suite_royale`, 'string'), arrivee: $fromAI('arrivee', `Date d'arrivée au format AAAA-MM-JJ`, 'string'), depart: $fromAI('depart', `Date de départ au format AAAA-MM-JJ. « du 10 au 13 février » : départ le 13 février, même mois que l'arrivée`, 'string'), adultes: $fromAI('adultes', `Nombre d'adultes`, 'number'), enfants: $fromAI('enfants', `Nombre d'enfants de moins de 12 ans, 0 si aucun`, 'number'), petit_dejeuner: $fromAI('petit_dejeuner', `true si le client veut le petit-déjeuner, sinon false`, 'boolean'), trajets_transfert: $fromAI('trajets_transfert', `Nombre de trajets aéroport demandés : 0, 1 ou 2`, 'number') }) }}",
         "options": {},
         "sendHeaders": true,
         "headerParameters": {

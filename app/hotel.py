@@ -37,7 +37,8 @@ def valider_dates(arrivee: str, depart: str) -> list[date]:
     if fin > date.fromisoformat(HOTEL["calendrier_ouvert_jusqu_au"]):
         raise ErreurMetier("Le calendrier de réservation n'est pas encore ouvert à ces dates.")
     if (fin - debut).days > MAX_NUITS:
-        raise ErreurMetier(f"Au-delà de {MAX_NUITS} nuits, la demande doit être traitée par la réception.")
+        raise ErreurMetier(f"Séjour du {debut} au {fin} : {(fin - debut).days} nuits. Si le client a demandé d'autres dates, "
+                           f"rappeler l'outil avec les bonnes. Sinon, au-delà de {MAX_NUITS} nuits, l'orienter vers la réception.")
     return [debut + timedelta(days=i) for i in range((fin - debut).days)]
 
 

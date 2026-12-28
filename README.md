@@ -34,7 +34,7 @@ The published workflow is shown in [docs/workflow-n8n.png](docs/workflow-n8n.png
 
 ## Setup (Windows, Python 3.12, Node 24+)
 
-Use a short path outside OneDrive. Installing n8n and the embedding model downloads several hundred MB.
+Use a short path outside OneDrive. Installing n8n and the embedding model downloads several hundred MB: about 35 minutes on a slow connection. If `npm install` stops on a network error, run it again; finished downloads are kept.
 
 ```powershell
 py -3.12 -m venv .venv
