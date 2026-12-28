@@ -73,7 +73,7 @@ Measured on 28 December 2026, on a slow home connection:
 | Unit and API tests | 38 of 38 pass |
 | Retrieval | 21 of 21 expected sections in the top 4, 8 of 8 off-topic questions rejected, 4 of 4 follow-ups |
 | Voice pipeline, synthetic voice | 9 of 9 exchanges with Gemini, 4 of 4 with Groq as main model |
-| End of recording to first audio | usually 2 to 10 s with Gemini, 2 to 6 s with Groq; worst case seen 26 s |
+| End of recording to first audio | Gemini: 2 to 11 s in 17 of 20 exchanges, slowest 26 s. Groq: 2 to 6 s in 4 exchanges |
 
 n8n and retrieval add about 0.1 s. Most of the delay comes from the free Gemini and edge-tts services.
 
