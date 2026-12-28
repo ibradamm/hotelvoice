@@ -30,6 +30,8 @@ flowchart LR
   T --> QR[QR code] --> UI
 ```
 
+The published workflow is shown in [docs/workflow-n8n.png](docs/workflow-n8n.png).
+
 ## Setup (Windows, Python 3.12, Node 24+)
 
 Use a short path outside OneDrive. Installing n8n and the embedding model downloads several hundred MB.
@@ -44,7 +46,7 @@ copy .env.example .env        # then add GEMINI_API_KEY and GROQ_API_KEY
 ```
 
 Open <http://127.0.0.1:8000> in Chrome and allow the microphone. The n8n editor is at <http://127.0.0.1:5678>; its generated login is in `.env`.
-`installer_n8n.py` creates the local account, encrypts the credentials, then imports and publishes `n8n/workflow.json`. Run it again, with the app stopped, after changing a key or the workflow. Without a Gemini key, Groq becomes the main model.
+`installer_n8n.py` creates the local account, encrypts the credentials, then imports and publishes `n8n/workflow.json`. Run it again, with the app stopped, after changing a key or the workflow. Set `LLM_PRINCIPAL=groq` in `.env` to make Groq the main model, for example when the free Gemini tier is slow.
 
 ## Bonus enhancements and how to test them
 
@@ -64,7 +66,16 @@ The UI also shows per-stage latency, session reset and light/dark mode.
 .venv\Scripts\python tests\e2e_direct.py      # full voice pipeline, app running, uses free quota
 ```
 
-<!-- RESULTATS -->
+Measured on 28 December 2026, on a slow home connection:
+
+| Check | Result |
+|---|---|
+| Unit and API tests | 38 of 38 pass |
+| Retrieval | 21 of 21 expected sections in the top 4, 8 of 8 off-topic questions rejected, 4 of 4 follow-ups |
+| Voice pipeline, synthetic voice | 9 of 9 exchanges with Gemini, 4 of 4 with Groq as main model |
+| End of recording to first audio | usually 2 to 10 s with Gemini, 2 to 6 s with Groq; worst case seen 26 s |
+
+n8n and retrieval add about 0.1 s. Most of the delay comes from the free Gemini and edge-tts services.
 
 ## Limitations, privacy and risks
 
