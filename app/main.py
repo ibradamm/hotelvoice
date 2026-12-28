@@ -1,0 +1,250 @@
+"""API HotelVoice : relie l'interface, la voix, n8n, le RAG et les outils métier."""
+import truststore
+
+truststore.inject_into_ssl()  # utilise les certificats de Windows (compatible antivirus, TLS toujours vérifié)
+
+import base64
+import io
+import json
+import os
+import re
+import secrets
+import time
+from collections import OrderedDict
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+import qrcode
+from dotenv import load_dotenv
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app import hotel, rag, voice
+
+RACINE = Path(__file__).parent.parent
+load_dotenv(RACINE / ".env")
+TAILLE_AUDIO_MAX = 20 * 1024 * 1024
+REPONSE_MONTANT_NON_VERIFIE = ("Je préfère ne pas vous annoncer un montant que je n'ai pas vérifié. "
+                               "Donnez-moi vos dates, le type de chambre et le nombre de personnes, "
+                               "et je calculerai un devis officiel.")
+
+
+class Memoire(OrderedDict):
+    """Dictionnaire borné : les plus anciennes entrées sont oubliées."""
+    def __init__(self, maximum: int):
+        super().__init__()
+        self.maximum = maximum
+
+    def ouvrir(self, cle: str, defaut: dict) -> dict:
+        valeur = self.setdefault(cle, defaut)
+        while len(self) > self.maximum:
+            self.popitem(last=False)
+        return valeur
+
+
+TOURS = Memoire(200)      # un tour = une question et sa réponse
+SESSIONS = Memoire(100)   # question précédente et montants officiels déjà calculés
+ETAT = {}
+
+
+@asynccontextmanager
+async def demarrage(_):
+    ETAT["rag"] = rag.BaseConnaissances()
+    async with httpx.AsyncClient(timeout=60) as client:  # partagé : les connexions restent ouvertes entre deux questions
+        ETAT["http"] = client
+        yield
+
+
+app = FastAPI(title="HotelVoice AI", lifespan=demarrage)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+
+
+# --- Points d'accès internes, appelés par n8n ---------------------------------------------------
+
+def jeton_interne(x_internal_token: str = Header("")):
+    attendu = os.getenv("INTERNAL_TOKEN", "")
+    if not attendu or not secrets.compare_digest(x_internal_token, attendu):
+        raise HTTPException(401, "Jeton interne invalide.")
+
+
+def tour_de(turn_id: str) -> dict:
+    return TOURS.ouvrir(turn_id, {"session": "", "outils": [], "sources": [], "devis": None, "rag_ms": 0, "outils_ms": 0})
+
+
+@app.post("/rag/search", dependencies=[Depends(jeton_interne)])
+def rag_search(question: str = Body(), sessionId: str = Body(), turnId: str = Body()):
+    debut = time.perf_counter()
+    session = SESSIONS.ouvrir(sessionId, {"precedente": "", "montants": set()})
+    # « Et pour les enfants ? » n'a de sens qu'avec la question précédente.
+    requete = f"{session['precedente']} {question}" if len(question.split()) <= 6 else question
+    session["precedente"] = question
+    extraits = ETAT["rag"].chercher(requete)
+    tour = tour_de(turnId)
+    tour["sources"] = extraits
+    tour["rag_ms"] = round((time.perf_counter() - debut) * 1000)
+    contexte = "\n\n".join(f"[{e['source']} - {e['section']}] {e['texte']}" for e in extraits)
+    return {"contexte": contexte or "AUCUN EXTRAIT PERTINENT"}
+
+
+def executer_outil(nom: str, turn_id: str, entrees: dict, fonction) -> dict:
+    """Exécute un outil et conserve l'entrée et la sortie exactes pour l'interface."""
+    debut = time.perf_counter()
+    try:
+        sortie = {"succes": True, **fonction()}
+    except hotel.ErreurMetier as e:
+        sortie = {"succes": False, "erreur": str(e)}
+    except (TypeError, ValueError):
+        sortie = {"succes": False, "erreur": "Paramètre manquant ou invalide : le demander au client."}
+    ms = round((time.perf_counter() - debut) * 1000)
+    tour = tour_de(turn_id)
+    tour["outils"].append({"nom": nom, "entrees": entrees, "sortie": sortie, "ms": ms})
+    tour["outils_ms"] += ms
+    return sortie
+
+
+def vrai(valeur) -> bool:
+    return str(valeur).strip().lower() in ("true", "1", "oui")
+
+
+@app.post("/tools/disponibilites", dependencies=[Depends(jeton_interne)])
+def outil_disponibilites(p: dict = Body(), x_turn_id: str = Header()):
+    return executer_outil("verifier_disponibilites", x_turn_id, p, lambda: hotel.verifier_disponibilites(
+        p.get("arrivee"), p.get("depart"), int(p.get("personnes"))))
+
+
+@app.post("/tools/prix", dependencies=[Depends(jeton_interne)])
+def outil_prix(p: dict = Body(), x_turn_id: str = Header(), x_session_id: str = Header()):
+    sortie = executer_outil("calculer_prix_sejour", x_turn_id, p, lambda: hotel.calculer_prix_sejour(
+        p.get("type_chambre"), p.get("arrivee"), p.get("depart"), int(p.get("adultes")),
+        int(p.get("enfants") or 0), vrai(p.get("petit_dejeuner")), int(p.get("trajets_transfert") or 0)))
+    if sortie["succes"]:
+        TOURS[x_turn_id]["devis"] = sortie
+        session = SESSIONS.ouvrir(x_session_id, {"precedente": "", "montants": set()})
+        session["montants"] |= {int(n) for n in re.findall(r"\d+", json.dumps(sortie["lignes"]))} | {sortie["total"]}
+    return sortie
+
+
+@app.post("/tools/relais-humain", dependencies=[Depends(jeton_interne)])
+def outil_relais(p: dict = Body(), x_turn_id: str = Header()):
+    return executer_outil("relais_humain", x_turn_id, p, lambda: {
+        "ticket": f"REL-{secrets.token_hex(2).upper()}", "destinataire": "réception (simulation)"})
+
+
+# --- Garde-fou de sortie ------------------------------------------------------------------------
+
+def _nombre(brut: str) -> int:
+    brut = re.sub(r"[.,]\d{1,2}$", "", brut.strip())
+    return int(re.sub(r"\D", "", brut) or 0)
+
+
+MONTANT = re.compile(r"(\d[\d\s\u00a0\u202f.,]*)\s*(?:MAD|DH|dirhams?|€|euros?)", re.I)
+MONTANTS_DOCUMENTS = {_nombre(m) for f in (hotel.DATA / "documents").glob("*.md")
+                      for m in MONTANT.findall(f.read_text(encoding="utf-8"))}
+
+
+def montants_non_verifies(reponse: str, session_id: str) -> list[int]:
+    """Montants cités qui ne viennent ni des documents ni d'un devis calculé pendant la session."""
+    officiels = MONTANTS_DOCUMENTS | SESSIONS.get(session_id, {}).get("montants", set())
+    return [n for n in map(_nombre, MONTANT.findall(reponse)) if n not in officiels]
+
+
+# --- API de l'interface -------------------------------------------------------------------------
+
+@app.post("/api/transcribe")
+async def api_transcribe(audio: UploadFile):
+    contenu = await audio.read(TAILLE_AUDIO_MAX + 1)
+    if len(contenu) > TAILLE_AUDIO_MAX:
+        raise HTTPException(413, "Fichier audio trop volumineux (20 Mo maximum).")
+    if len(contenu) < 1000:
+        raise HTTPException(422, "Enregistrement trop court. Maintenez la parole quelques secondes.")
+    debut = time.perf_counter()
+    try:
+        texte = await voice.transcrire(ETAT["http"], contenu, audio.filename or "audio.webm")
+    except voice.ErreurVoix as e:
+        raise HTTPException(502, f"{e} Vous pouvez écrire votre question.")
+    if not texte:
+        raise HTTPException(422, "Je n'ai pas entendu de parole. Réessayez plus près du micro.")
+    return {"texte": texte, "stt_ms": round((time.perf_counter() - debut) * 1000)}
+
+
+class Question(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+    sessionId: str = Field(pattern=r"^[A-Za-z0-9-]{8,64}$")
+
+
+def qr_base64(texte: str) -> str:
+    qr = qrcode.QRCode(border=2, box_size=6)
+    qr.add_data(texte)
+    tampon = io.BytesIO()
+    qr.make_image(fill_color="#14213d", back_color="white").save(tampon, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(tampon.getvalue()).decode()
+
+
+@app.post("/api/chat")
+async def api_chat(q: Question):
+    turn_id = secrets.token_hex(8)
+    tour = tour_de(turn_id)
+    debut = time.perf_counter()
+    try:
+        r = await ETAT["http"].post(os.environ["N8N_WEBHOOK_URL"],
+                                    headers={"X-Internal-Token": os.environ["INTERNAL_TOKEN"]},
+                                    json={"message": q.message, "sessionId": q.sessionId, "turnId": turn_id})
+        r.raise_for_status()
+        reponse = r.json()["reponse"].strip()
+        if not reponse:
+            raise ValueError("réponse vide")
+    except httpx.ConnectError:
+        raise HTTPException(502, "n8n ne répond pas. Vérifiez qu'il est démarré et que le workflow est publié.")
+    except (httpx.HTTPError, KeyError, ValueError, AttributeError):
+        raise HTTPException(502, "Le concierge est momentanément indisponible (quota ou réseau). Réessayez dans une minute.")
+    total_ms = round((time.perf_counter() - debut) * 1000)
+
+    suspects = montants_non_verifies(reponse, q.sessionId)
+    if suspects:
+        reponse = REPONSE_MONTANT_NON_VERIFIE
+    tour["reponse"] = reponse
+    devis = tour["devis"]
+    return {"turnId": turn_id, "reponse": reponse, "outils": tour["outils"], "sources": tour["sources"],
+            "devis": devis and {**devis, "qr": qr_base64(hotel.texte_devis(devis))},
+            "garde_fou": {"montants_bloques": suspects},
+            "latences": {"rag_ms": tour["rag_ms"], "outils_ms": tour["outils_ms"],
+                         "llm_ms": max(0, total_ms - tour["rag_ms"] - tour["outils_ms"])}}
+
+
+@app.get("/api/tts/{turn_id}")
+async def api_tts(turn_id: str):
+    if "reponse" not in TOURS.get(turn_id, {}):
+        raise HTTPException(404, "Réponse inconnue.")
+    flux = voice.synthetiser(TOURS[turn_id]["reponse"])
+    try:
+        premier = await anext(flux)  # une panne est signalée avant de commencer la lecture
+    except Exception:
+        raise HTTPException(502, "Synthèse vocale indisponible.")
+
+    async def suite():
+        yield premier
+        async for morceau in flux:
+            yield morceau
+    return StreamingResponse(suite(), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/etat")
+async def api_etat():
+    try:
+        url = os.environ["N8N_WEBHOOK_URL"].split("/webhook")[0] + "/healthz"
+        n8n = (await ETAT["http"].get(url, timeout=3)).status_code == 200
+    except (httpx.HTTPError, KeyError):
+        n8n = False
+    return {"n8n": n8n, "stt": bool(os.getenv("GROQ_API_KEY")), "extraits": len(ETAT["rag"].extraits)}
+
+
+@app.get("/")
+def accueil():
+    return FileResponse(RACINE / "app" / "static" / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=RACINE / "app" / "static"), name="static")
