@@ -1,0 +1,14 @@
+# Secrets
+.env
+*.pem
+n8n/credentials*.json
+
+# Environnements et données locales
+.venv/
+node_modules/
+.n8n-data/
+.models/
+runtime/
+__pycache__/
+.pytest_cache/
+*.log

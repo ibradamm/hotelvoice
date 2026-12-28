@@ -1,0 +1,32 @@
+{
+  "_note": "Données entièrement fictives. Source unique des tarifs utilisés par les outils.",
+  "hotel": "Palais Zafir",
+  "ville": "Marrakech",
+  "devise": "MAD",
+  "calendrier_ouvert_jusqu_au": "2027-12-31",
+  "chambres": {
+    "classique":    { "nom": "Chambre Classique",    "capacite": 2, "unites": 6, "tarif_base": 2200 },
+    "deluxe":       { "nom": "Chambre Deluxe Patio", "capacite": 3, "unites": 5, "tarif_base": 2900 },
+    "suite_junior": { "nom": "Suite Junior Atlas",   "capacite": 3, "unites": 4, "tarif_base": 4200 },
+    "suite_royale": { "nom": "Suite Royale",         "capacite": 4, "unites": 2, "tarif_base": 7800 }
+  },
+  "saisons": [
+    { "nom": "haute", "debut": "12-20", "fin": "12-31", "coefficient": 1.25 },
+    { "nom": "haute", "debut": "01-01", "fin": "01-05", "coefficient": 1.25 },
+    { "nom": "haute", "debut": "03-15", "fin": "05-31", "coefficient": 1.25 },
+    { "nom": "haute", "debut": "09-15", "fin": "11-15", "coefficient": 1.25 },
+    { "nom": "basse", "debut": "06-15", "fin": "08-31", "coefficient": 0.85 }
+  ],
+  "remises_long_sejour": [
+    { "nuits_min": 14, "pourcentage": 15 },
+    { "nuits_min": 7,  "pourcentage": 10 },
+    { "nuits_min": 4,  "pourcentage": 5 }
+  ],
+  "options": {
+    "petit_dejeuner_adulte": 180,
+    "petit_dejeuner_enfant": 90,
+    "transfert_aeroport_trajet": 350
+  },
+  "taxe_sejour_adulte_nuit": 40,
+  "validite_devis_heures": 48
+}

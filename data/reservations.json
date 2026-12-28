@@ -1,0 +1,16 @@
+[
+  { "chambre": "classique",    "arrivee": "2026-12-30", "depart": "2027-01-03", "unites": 6 },
+  { "chambre": "suite_royale", "arrivee": "2026-12-29", "depart": "2027-01-04", "unites": 2 },
+  { "chambre": "classique",    "arrivee": "2027-01-15", "depart": "2027-01-18", "unites": 4 },
+  { "chambre": "deluxe",       "arrivee": "2027-01-22", "depart": "2027-01-25", "unites": 5 },
+  { "chambre": "suite_junior", "arrivee": "2027-02-05", "depart": "2027-02-08", "unites": 2 },
+  { "chambre": "suite_royale", "arrivee": "2027-02-12", "depart": "2027-02-16", "unites": 2 },
+  { "chambre": "suite_junior", "arrivee": "2027-02-12", "depart": "2027-02-16", "unites": 3 },
+  { "chambre": "deluxe",       "arrivee": "2027-03-05", "depart": "2027-03-09", "unites": 3 },
+  { "chambre": "suite_royale", "arrivee": "2027-03-19", "depart": "2027-03-23", "unites": 1 },
+  { "chambre": "classique",    "arrivee": "2027-04-02", "depart": "2027-04-06", "unites": 6 },
+  { "chambre": "deluxe",       "arrivee": "2027-04-02", "depart": "2027-04-06", "unites": 4 },
+  { "chambre": "suite_junior", "arrivee": "2027-05-14", "depart": "2027-05-18", "unites": 4 },
+  { "chambre": "classique",    "arrivee": "2027-06-18", "depart": "2027-06-21", "unites": 2 },
+  { "chambre": "suite_royale", "arrivee": "2027-07-09", "depart": "2027-07-14", "unites": 2 }
+]
