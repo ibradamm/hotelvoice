@@ -19,7 +19,7 @@ import httpx
 import qrcode
 from dotenv import load_dotenv
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -53,7 +53,6 @@ TOURS = Memoire(200)      # un tour = une question et sa réponse
 SESSIONS = Memoire(100)   # question précédente et montants officiels déjà calculés
 ETAT = {}
 DEMARRAGE = secrets.token_hex(4)  # change à chaque lancement : l'interface sait que la mémoire de n8n est repartie de zéro
-SANS_CACHE = {"Cache-Control": "no-cache"}  # le navigateur vérifie toujours s'il a la dernière version de l'interface
 
 
 @asynccontextmanager
@@ -269,16 +268,19 @@ async def api_etat():
     return {"demarrage": DEMARRAGE, "n8n": n8n, "stt": bool(os.getenv("GROQ_API_KEY")), "extraits": len(ETAT["rag"].extraits)}
 
 
+# Le navigateur ne doit jamais mélanger deux versions de l'interface : la page n'est pas gardée en cache,
+# et l'adresse des fichiers (styles, scripts, police) change à chaque lancement.
 @app.get("/")
 def accueil():
-    return FileResponse(RACINE / "app" / "static" / "index.html", headers=SANS_CACHE)
+    page = (RACINE / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(page.replace('"/static/', f'"/static/{DEMARRAGE}/'), headers={"Cache-Control": "no-store"})
 
 
 class FichiersInterface(StaticFiles):
     def file_response(self, *args, **kwargs):
         reponse = super().file_response(*args, **kwargs)
-        reponse.headers.update(SANS_CACHE)
+        reponse.headers["Cache-Control"] = "no-cache"
         return reponse
 
 
-app.mount("/static", FichiersInterface(directory=RACINE / "app" / "static"), name="static")
+app.mount("/static/{version}", FichiersInterface(directory=RACINE / "app" / "static"), name="static")

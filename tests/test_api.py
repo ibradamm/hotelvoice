@@ -76,9 +76,16 @@ def test_audio_trop_court_et_hote_inconnu():
 
 
 def test_interface_toujours_a_jour_et_demarrage_connu():
-    for chemin in ("/", "/static/app.js"):
-        assert client.get(chemin).headers["cache-control"] == "no-cache"
-    assert re.fullmatch(r"[0-9a-f]{8}", main.DEMARRAGE)
+    """Aucun fichier d'une ancienne version ne peut être repris du cache : chaque lancement a ses propres adresses."""
+    page = client.get("/")
+    fichiers = re.findall(r'(?:src|href)="(/static/[^"]+)"', page.text)
+    assert re.fullmatch(r"[0-9a-f]{8}", main.DEMARRAGE) and page.headers["cache-control"] == "no-store"
+    assert len(fichiers) == 5 and all(f.startswith(f"/static/{main.DEMARRAGE}/") for f in fichiers)
+    dossier = f"/static/{main.DEMARRAGE}/"
+    for chemin in (*fichiers, dossier + "micro.js", dossier + "conversations.js", dossier + "police/google-sans.woff2"):
+        reponse = client.get(chemin)
+        assert reponse.status_code == 200 and reponse.headers["cache-control"] == "no-cache", chemin
+    assert client.get(dossier + "../main.py").status_code == 404
 
 
 @pytest.mark.parametrize("phrase,relais", [
