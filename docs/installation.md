@@ -16,7 +16,7 @@ Python 3.12 et Node.js 24 sont aussi nécessaires, dans ces versions précises. 
 
 Choisir un dossier court, hors de OneDrive, par exemple `C:\dev\hotelvoice-ai`. Un chemin long peut faire échouer l'installation de n8n.
 
-- **Avec Git :** `git clone <adresse du dépôt> C:\dev\hotelvoice-ai`
+- **Avec Git :** `git clone https://github.com/ibradamm/hotelvoice.git C:\dev\hotelvoice-ai`
 - **Sans Git :** sur la page GitHub, bouton « Code », puis « Download ZIP ». Vérifier que le ZIP vient bien de ce dépôt, puis clic droit dessus, « Propriétés », cocher « Débloquer », « OK » : Windows ne bloquera pas les fichiers `.bat`. Extraire le contenu dans `C:\dev\hotelvoice-ai`, de sorte que `installer.bat` soit directement dans ce dossier.
 
 ## 2. Installer

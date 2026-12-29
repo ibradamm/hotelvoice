@@ -32,7 +32,7 @@ The UI also has saved conversations, question editing, replay, and light and dar
 
 You need 4 GB of disk space, Chrome, and two free API keys: [Groq](https://console.groq.com/keys) (required) and [Gemini](https://aistudio.google.com/apikey) (recommended).
 
-1. Clone this repository, or use **Code > Download ZIP**, into a short path outside OneDrive such as `C:\dev\hotelvoice-ai`.
+1. Run `git clone https://github.com/ibradamm/hotelvoice.git C:\dev\hotelvoice-ai`, or use **Code > Download ZIP** and extract it to a short path outside OneDrive.
 2. Double-click **`installer.bat`**. It offers to add Python 3.12 and Node.js 24, installs everything, asks for your keys, sets up n8n and runs the tests. If interrupted, run it again.
 3. Double-click **`demarrer.bat`**, wait for « Application startup complete », then open <http://127.0.0.1:8000> in Chrome and allow the microphone.
 
