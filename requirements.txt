@@ -5,6 +5,7 @@ python-dotenv
 httpx
 truststore
 edge-tts==7.4.3
+aiohttp
 fastembed==0.10.0
 numpy
 tzdata

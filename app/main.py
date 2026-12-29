@@ -13,6 +13,7 @@ import secrets
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import httpx
@@ -30,7 +31,7 @@ RACINE = Path(__file__).parent.parent
 load_dotenv(RACINE / ".env")
 TAILLE_AUDIO_MAX = 20 * 1024 * 1024
 QUESTION_MAX = 2000  # environ deux minutes de parole
-DELAI_VOIX_S = 8
+DELAI_VOIX_S = 6
 DELAI_GEMINI_S = float(os.getenv("GEMINI_DELAI_S") or 8)
 REPONSE_MONTANT_NON_VERIFIE = ("Je préfère ne pas vous annoncer un montant que je n'ai pas vérifié. "
                                "Seuls les montants d'un devis officiel font foi. Pour en calculer un nouveau, "
@@ -88,8 +89,10 @@ def tour_de(turn_id: str) -> dict:
 def rag_search(question: str = Body(), sessionId: str = Body(), turnId: str = Body()):
     debut = time.perf_counter()
     session = session_de(sessionId)
-    if question != session["question"]:  # « Réessayer » renvoie la même question : elle garde son contexte
-        session["precedente"], session["question"] = session["question"], question
+    # Question renvoyée ou corrigée (« Et pour les amants ? » puis « enfants ») : elle garde son contexte.
+    if SequenceMatcher(None, question, session["question"]).ratio() <= 0.8:
+        session["precedente"] = session["question"]
+    session["question"] = question
     extraits = ETAT["rag"].chercher(question, session["precedente"])
     tour = tour_de(turnId)
     tour["sources"] = extraits
@@ -169,11 +172,11 @@ def _nombre(brut: str) -> int:
 
 
 # « en 2027, 17 125 MAD » : seuls les groupes de trois chiffres prolongent un nombre.
-MONTANT = re.compile(r"(?<!\d)(\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
-                     r"\s*(?:MAD|DH|dirhams?|€|EUR\b|euros?|\$|USD|dollars?)", re.I)
+MONTANT = re.compile(r"(?<!\d)(\d{1,3}(?:[\s.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
+                     r"[\s*_]*(?:MAD|DH|dirhams?|€|EUR\b|euros?|\$|USD|dollars?)", re.I)
 # « cinq cents dirhams » : un montant en lettres n'est pas vérifiable, il est donc refusé.
-MONTANT_EN_LETTRES = re.compile(r"\b((?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|"
-                                r"vingts?|trente|quarante|cinquante|soixante|cents?|mille|un|et)(?:[\s-]+))+(?:MAD|dirhams?|euros?)", re.I)
+MONTANT_EN_LETTRES = re.compile(r"\b(?!et\b)((?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|"
+                                r"vingts?|trente|quarante|cinquante|soixante|cents?|mille|un|et)(?:[\s-]+))+(?:MAD|dirhams?|euros?|dollars?)", re.I)
 MONTANTS_DOCUMENTS = {_nombre(m) for f in (hotel.DATA / "documents").glob("*.md")
                       for m in MONTANT.findall(f.read_text(encoding="utf-8"))}
 
@@ -183,6 +186,17 @@ def montants_non_verifies(reponse: str, session_id: str) -> list:
     officiels = MONTANTS_DOCUMENTS | SESSIONS.get(session_id, {}).get("montants", set())
     return ([n for n in map(_nombre, MONTANT.findall(reponse)) if n not in officiels]
             + [m.group(0) for m in MONTANT_EN_LETTRES.finditer(reponse)])
+
+
+def devis_a_montrer(outils: list, reponse: str) -> list:
+    """Pour chaque chambre : les calculs dont le total est cité (dates ou options comparées), sinon le dernier."""
+    cites, chambres = {_nombre(m) for m in MONTANT.findall(reponse)}, {}
+    for d in (o["sortie"] for o in outils if o["nom"] == "calculer_prix_sejour" and o["sortie"]["succes"]):
+        calculs, cle = chambres.setdefault(d["chambre"], {}), (d["arrivee"], d["depart"], d["total"])
+        calculs.pop(cle, None)  # même calcul refait : seul le plus récent compte
+        calculs[cle] = d
+    return [d for calculs in chambres.values()
+            for d in [c for c in calculs.values() if c["total"] in cites] or list(calculs.values())[-1:]]
 
 
 # --- API de l'interface -------------------------------------------------------------------------
@@ -244,9 +258,7 @@ async def api_chat(q: Question):
     if suspects:
         reponse = REPONSE_MONTANT_NON_VERIFIE
     tour["reponse"] = reponse
-    # Un devis par chambre : le dernier calcul remplace les précédents.
-    calculs = {o["sortie"]["chambre"]: o["sortie"] for o in tour["outils"] if o["nom"] == "calculer_prix_sejour" and o["sortie"]["succes"]}
-    devis = [{**d, "qr": qr_base64(hotel.texte_devis(d))} for d in calculs.values()]
+    devis = [{**d, "qr": qr_base64(hotel.texte_devis(d))} for d in devis_a_montrer(tour["outils"], reponse)]
     return {"turnId": turn_id, "demarrage": DEMARRAGE, "reponse": reponse, "outils": tour["outils"], "sources": tour["sources"],
             "devis": devis[-1] if devis else None, "tous_devis": devis,
             "garde_fou": {"montants_bloques": suspects},

@@ -103,10 +103,10 @@ function changerEtat(nouveau, texte = "") {
   $("etat").textContent = texte;
   majBouton();
 }
-/** Le bouton change de rôle sous le curseur (envoi automatique, double clic) : un clic de souris trop proche visait l'ancien rôle. */
+/** Le bouton change de rôle sous le curseur (envoi automatique, double clic) : juste après, un clic visait souvent l'ancien rôle. */
 function cliquerPrincipal(e) {
-  const action = actionPrincipale();
-  if (e.detail && performance.now() - depuis < 500 && !["ecrire", "interrompre"].includes(action)) return;
+  const action = actionPrincipale(), sansRisque = ["parler", "ecrire", "interrompre"].includes(action) || !e.detail;  // detail vaut 0 au clavier
+  if (performance.now() - depuis < 500 && (e.detail > 1 || action === "arreter" || !sansRisque)) return;
   BOUTONS[action][2]();
 }
 /** Échap ou bouton : arrête ce qui est en cours, quel que soit l'état. */
@@ -171,7 +171,8 @@ async function ecouter() {
   if (ecoute !== moi) return flux.getTracks().forEach((p) => p.stop());  // annulé pendant la demande
 
   const enregistreur = new MediaRecorder(flux), morceaux = [], detecteur = new DetecteurParole(), micro = nomMicro(flux.getAudioTracks()[0]);
-  let avant = performance.now(), envoyer = false;
+  const invite = reglages.envoiAuto ? "Je vous écoute. J'envoie dès que vous vous taisez" : "Je vous écoute. Appuyez sur Envoyer";
+  let avant = performance.now(), envoyer = false, sansSignal = false;
   moi.finir = (envoi) => {
     if (ecoute !== moi) return;
     ecoute = null;
@@ -185,6 +186,7 @@ async function ecouter() {
   enregistreur.ondataavailable = (e) => morceaux.push(e.data);
   enregistreur.onstop = () => {
     flux.getTracks().forEach((p) => p.stop());
+    if (envoyer && detecteur.muet && detecteur.silence > 1000) return signaler(microMuet(micro), "Choisir un micro", ouvrirReglages);
     if (envoyer) traiterAudio(new File(morceaux, "question.webm", { type: enregistreur.mimeType }), true);
   };
   flux.getAudioTracks()[0].onended = () => moi.finir(true);  // micro débranché : on garde ce qui a été dit
@@ -194,13 +196,19 @@ async function ecouter() {
     avant = maintenant;
     dessinerOnde(onde);
     document.body.style.setProperty("--volume", Math.min(volume * 4, 0.5).toFixed(2));  // l'aurore et le bouton suivent la voix
+    if (sansSignal !== detecteur.sansSignal) {  // prévenir sans couper : des écouteurs peuvent se réveiller tard
+      sansSignal = detecteur.sansSignal;
+      $("etat").textContent = sansSignal ? `Aucun son ne vient du micro « ${micro} »` : invite;
+    }
     if (!reglages.envoiAuto) return;
     if (avis === "fin") moi.finir(true);
-    if (avis === "rien") { moi.finir(false); signaler(`Je n'ai rien entendu avec le micro « ${micro} ». Parlez plus près, ou choisissez-en un autre dans les réglages.`, "Réessayer", ecouter); }
-    if (avis === "muet") { moi.finir(false); signaler(microMuet(micro), "Choisir un micro", ouvrirReglages); }
+    if (avis !== "rien") return;
+    moi.finir(false);
+    if (detecteur.muet) signaler(microMuet(micro), "Choisir un micro", ouvrirReglages);
+    else signaler(`Je n'ai rien entendu avec le micro « ${micro} ». Parlez plus près, ou choisissez-en un autre dans les réglages.`, "Réessayer", ecouter);
   });
   enregistreur.start();
-  changerEtat("ecoute", reglages.envoiAuto ? "Je vous écoute. J'envoie dès que vous vous taisez" : "Je vous écoute. Appuyez sur Envoyer");
+  changerEtat("ecoute", invite);
   majMicros();  // les noms des micros sont lisibles une fois l'autorisation donnée
 }
 function annulerEcoute() {
@@ -278,8 +286,8 @@ async function poser(texte, debut = performance.now(), stt_ms = null) {
   const tour = { question: texte, oral: stt_ms !== null, reprise: C.estOubliee(sienne, demarrage), demarrage };
   document.querySelector("#tours > .reprise")?.remove();  // la bulle porte déjà l'avertissement
   const envoi = { conversation: sienne, bulle: afficherQuestion(tour) };
-  sienne.titre ||= texte;
-  sienne.attente = tour;  // enregistrée dès l'envoi : ni un rechargement ni une panne ne la fait disparaître
+  if (!sienne.tours.length) sienne.titre = texte;
+  sienne.attente = tour;  // enregistrée dès l'envoi, gardée jusqu'à la question suivante même après une panne ou un rechargement
   C.sauver(sienne);
   enCours.set(sienne.id, envoi);
   afficherListe();
@@ -371,7 +379,10 @@ function arreterLecture() {
 function afficherQuestion(tour) {
   const b = el("div", "", "bulle client"), titre = el("small", tour.oral ? "Vous, transcription de votre voix" : "Vous");
   if (tour.reprise) b.append(el("p", "Reprise : Yasmine ne se souvient plus des échanges ci-dessus.", "reprise"));
-  titre.append(bouton("Modifier et renvoyer", () => reprendre(tour.question), "discret", "modifier"));
+  titre.append(bouton("Modifier et renvoyer", () => {
+    if (conversation.attente === tour) requete?.abort();  // inutile d'attendre la réponse à une question mal comprise
+    reprendre(tour.question);
+  }, "discret", "modifier"));
   b.append(titre, el("span", embellir(tour.question)));
   $("tours").append(b);
   return b;
@@ -402,7 +413,8 @@ function majPuce(tour) {
 }
 function carteDevis(d) {
   const c = el("div", "", "carte"), qui = compter(d.adultes, "adulte") + (d.enfants ? `, ${compter(d.enfants, "enfant")}` : "");
-  c.append(el("b", d.chambre), el("p", `Du ${jour(d.arrivee)} au ${jour(d.depart)}, ${compter(d.nuits, "nuit")}, ${qui}`), el("strong", mad(d.total)),
+  const options = d.lignes.map((l) => l.libelle).filter((l) => /^(Petit|Transfert)/.test(l)).join(", ");  // distingue deux devis aux mêmes dates
+  c.append(el("b", d.chambre), el("p", `Du ${jour(d.arrivee)} au ${jour(d.depart)}, ${compter(d.nuits, "nuit")}, ${qui}`), ...(options ? [el("p", options)] : []), el("strong", mad(d.total)),
     bouton("Détail et QR code", () => { afficherDevis(d); montrerVolet(); $("devis").parentElement.open = true; $("devis").parentElement.scrollIntoView({ block: "start" }); }, "lien"));
   return c;
 }
@@ -603,7 +615,12 @@ document.addEventListener("keydown", (e) => {
 });
 new IntersectionObserver(([e]) => { $("bas").hidden = e.isIntersecting; }, { rootMargin: "120px" }).observe($("fin"));
 navigator.mediaDevices?.addEventListener("devicechange", majMicros);
-addEventListener("storage", (e) => { if (e.key === "conversations") afficherListe(); });  // modifiées dans un autre onglet
+addEventListener("storage", (e) => {  // conversations modifiées dans un autre onglet
+  if (e.key !== "conversations") return;
+  afficherListe();
+  const rangee = C.lister().find((c) => c.id === conversation.id);
+  if (etat === "repos" && conversation.attente && rangee && !rangee.attente) ouvrir(rangee.id);  // la réponse est arrivée là-bas
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden) verifierService(); });
 
 // --- Démarrage : on retrouve la conversation ouverte dans cet onglet ---

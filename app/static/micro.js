@@ -50,12 +50,13 @@ export class DetecteurParole {
   static VOLUME_MIN = 0.012;
   static SILENCE_FIN_MS = 1700;   // assez long pour une hésitation au milieu d'une phrase
   static ATTENTE_MAX_MS = 9000;
-  static ATTENTE_MUET_MS = 5000;  // laisse le temps à des écouteurs Bluetooth de se réveiller
+  static ATTENTE_MUET_MS = 4000;  // laisse le temps à des écouteurs Bluetooth de se réveiller
   static SIGNAL_MIN = 1e-5;       // un vrai micro capte toujours un souffle ; en dessous, il est coupé ou virtuel
   static MESURE_MAX_MS = 200;     // PC figé un instant : une mesure en retard ne vaut pas un long silence
   bruit = Infinity; parole = 0; silence = 0; muet = true;
+  get sansSignal() { return this.muet && this.silence >= DetecteurParole.ATTENTE_MUET_MS; }
 
-  /** Renvoie "fin" (la personne s'est tue), "rien" (personne n'a parlé), "muet" (aucun signal) ou "" (on continue). */
+  /** Renvoie "fin" (la personne s'est tue), "rien" (personne n'a parlé) ou "" (on continue). */
   ajouter(volume, ecart) {
     const ms = Math.min(ecart, DetecteurParole.MESURE_MAX_MS);
     if (volume > DetecteurParole.SIGNAL_MIN) this.muet = false;
@@ -63,7 +64,6 @@ export class DetecteurParole {
     if (volume > Math.max(DetecteurParole.VOLUME_MIN, this.bruit * 3)) { this.parole += ms; this.silence = 0; }
     else this.silence += ms;
     if (this.parole >= 300) return this.silence >= DetecteurParole.SILENCE_FIN_MS ? "fin" : "";
-    if (this.muet && this.silence >= DetecteurParole.ATTENTE_MUET_MS) return "muet";
     return this.silence >= DetecteurParole.ATTENTE_MAX_MS ? "rien" : "";
   }
 }

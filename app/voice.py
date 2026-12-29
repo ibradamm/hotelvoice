@@ -1,7 +1,10 @@
 """Oreilles et bouche : transcription (Groq Whisper) et synthèse vocale (edge-tts)."""
+import asyncio
 import os
 import re
+import socket
 
+import aiohttp
 import edge_tts
 import httpx
 
@@ -9,6 +12,7 @@ URL_STT = "https://api.groq.com/openai/v1/audio/transcriptions"
 MODELES_STT = ["whisper-large-v3-turbo", "whisper-large-v3"]  # le second sert de secours
 VOCABULAIRE = ("Palais Zafir, Marrakech, Chambre Classique, Chambre Deluxe Patio, Suite Junior Atlas, "
                "Suite Royale, hammam, dirhams, devis.")
+RELANCE_VOIX_S = 3  # le premier son arrive d'habitude en 1 à 3 s
 
 
 class ErreurVoix(RuntimeError):
@@ -51,9 +55,37 @@ def nettoyer_pour_voix(texte: str) -> str:
     return re.sub(r"\s+([.,])", r"\1", texte).strip()
 
 
+async def _audio(texte: str, famille: int):
+    async with aiohttp.TCPConnector(family=famille) as connexion:
+        voix = os.getenv("TTS_VOICE", "fr-FR-DeniseNeural")
+        async for morceau in edge_tts.Communicate(texte, voix, connector=connexion).stream():
+            if morceau["type"] == "audio":
+                yield morceau["data"]
+
+
 async def synthetiser(texte: str):
-    """Générateur de morceaux MP3 : la lecture commence avant la fin de la synthèse."""
-    voix = os.getenv("TTS_VOICE", "fr-FR-DeniseNeural")
-    async for morceau in edge_tts.Communicate(nettoyer_pour_voix(texte), voix).stream():
-        if morceau["type"] == "audio":
-            yield morceau["data"]
+    """Générateur de morceaux MP3 : la lecture commence avant la fin de la synthèse.
+
+    Mesuré sur le réseau de test : en IPv6, une connexion sur deux au service vocal se perd pendant 3 à 18 s.
+    On passe donc d'abord par IPv4. Sans aucun son après RELANCE_VOIX_S, une autre connexion part et la première prête gagne.
+    """
+    texte, familles, essais = nettoyer_pour_voix(texte), [socket.AF_INET, socket.AF_UNSPEC], {}
+    try:
+        while familles or essais:
+            if familles:
+                flux = _audio(texte, familles.pop(0))
+                essais[asyncio.ensure_future(anext(flux))] = flux
+            prets, _ = await asyncio.wait(essais, timeout=RELANCE_VOIX_S if familles else None,
+                                          return_when=asyncio.FIRST_COMPLETED)
+            for premier in prets:
+                flux = essais.pop(premier)
+                if premier.exception():
+                    continue
+                yield premier.result()
+                async for morceau in flux:
+                    yield morceau
+                return
+        raise ErreurVoix("Synthèse vocale indisponible.")
+    finally:
+        for premier in essais:
+            premier.cancel()

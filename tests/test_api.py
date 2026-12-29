@@ -50,6 +50,10 @@ def test_garde_fou_montants():
     assert main.montants_non_verifies("Le solde se règle en dirhams, pour trois nuits.", "session-test") == []
     assert main.montants_non_verifies("Du 10 au 13 février 2027, 8 940 MAD pour 2, 2900 MAD par nuit.", "session-test") == []
     assert main.montants_non_verifies("Cela fait 950 EUR, ou 1000 dollars, ou 3 MAD.", "session-test") == [950, 1000, 3]
+    assert main.montants_non_verifies("Je vous fais la nuit à **500** MAD.", "session-test") == [500]
+    assert main.montants_non_verifies("Le total est de 8\u2009940 MAD, soit 5\u2009351 MAD.", "session-test") == [5351]
+    assert main.montants_non_verifies("Nous acceptons les dirhams et euros.", "session-test") == []
+    assert len(main.montants_non_verifies("Disons cinq cents dollars.", "session-test")) == 1
 
 
 @pytest.mark.parametrize("brut,attendu", [
@@ -100,7 +104,14 @@ def test_interface_toujours_a_jour_et_demarrage_connu():
     ("Appelez un médecin", True), ("Je souhaite me plaindre du bruit", True), ("C'est un scandale", True),
     ("Quelles sont les conditions d'annulation en cas d'urgence familiale ?", False), ("Y a-t-il un extincteur en cas d'incendie ?", False),
     ("Pouvez-vous me parler du spa et me conseiller un soin ?", False), ("Ce n'est pas urgent, à quelle heure ouvre le spa ?", False),
-    ("Suis-je en train de parler à un robot ?", False), ("Peut-on voir le patio de la réception ?", False)])
+    ("Suis-je en train de parler à un robot ?", False),
+    ("C'est un cas d'urgence !", True), ("Appelez un responsable", True), ("Je voudrais parler à l'un de vos conseillers", True),
+    ("Ma chambre est en feu", True), ("Il y a de la fumée dans le couloir", True), ("Contactez la réception s'il vous plaît", True),
+    ("Je peux avoir la réception au téléphone ?", True), ("On m'a volé mon sac", True), ("Il y a une fuite d'eau dans la salle de bain", True),
+    ("Mon mari fait une crise cardiaque", True), ("Y a-t-il de la fumée de cigarette dans les chambres ?", False),
+    ("Il y a un feu de cheminée le soir ?", False), ("Rien d'urgent, à quelle heure ouvre le spa ?", False),
+    ("Pouvez-vous nous parler du hammam et nous conseiller un soin ?", False), ("Où est la sortie d'urgence ?", False),
+    ("Les chambres ont-elles un détecteur d'incendie ?", False), ("Appelez-moi un taxi pour demain", False), ("Peut-on voir le patio de la réception ?", False)])
 def test_regle_du_relais_humain(phrase, relais):
     noeuds = json.loads((main.RACINE / "n8n" / "workflow.json").read_text(encoding="utf-8"))["nodes"]
     regle = next(n for n in noeuds if n["name"] == "Escalade ?")["parameters"]["conditions"]["conditions"][0]["rightValue"]
@@ -129,7 +140,7 @@ def test_relais_gemini_limite_l_attente(monkeypatch, google, attendu):
 
 
 def test_reessayer_garde_le_contexte_de_la_question(monkeypatch):
-    """« Et pour les enfants ? » renvoyée après une panne reste liée à la question d'avant, pas à elle-même."""
+    """« Et pour les enfants ? » corrigée, puis renvoyée après une panne, reste liée à la question d'avant."""
     precedentes = []
 
     class FausseBase:
@@ -139,9 +150,9 @@ def test_reessayer_garde_le_contexte_de_la_question(monkeypatch):
 
     main.SESSIONS.clear()
     monkeypatch.setitem(main.ETAT, "rag", FausseBase())
-    for question in ("Quel est le prix du petit-déjeuner ?", "Et pour les enfants ?", "Et pour les enfants ?", "Merci"):
+    for question in ("Quel est le prix du petit-déjeuner ?", "Et pour les amants ?", "Et pour les enfants ?", "Et pour les enfants ?", "Merci"):
         client.post("/rag/search", json={"question": question, "sessionId": "session-test", "turnId": "t"}, headers=ENTETES)
-    assert precedentes == ["", "Quel est le prix du petit-déjeuner ?", "Quel est le prix du petit-déjeuner ?", "Et pour les enfants ?"]
+    assert precedentes == ["", *["Quel est le prix du petit-déjeuner ?"] * 3, "Et pour les enfants ?"]
 
 
 def poser(monkeypatch, travail_n8n, message="Quel est le prix ?"):
@@ -164,6 +175,18 @@ def test_un_devis_par_chambre(monkeypatch):
     assert r["demarrage"] == main.DEMARRAGE
 
 
+@pytest.mark.parametrize("reponse,totaux", [
+    ("8940 MAD en février, ou 11115 MAD en avril.", [8940, 11115]),  # deux périodes comparées : deux devis
+    ("Le total est de 11115 MAD.", [11115]),                         # dates corrigées : le premier calcul disparaît
+    ("Le devis est à l'écran.", [11115])])
+def test_devis_de_deux_periodes(monkeypatch, reponse, totaux):
+    def agent(corps):
+        for sejour in (SEJOUR, {**SEJOUR, "arrivee": "2027-04-10", "depart": "2027-04-13"}):
+            main.outil_prix(sejour, x_turn_id=corps["turnId"], x_session_id=corps["sessionId"])
+        return httpx.Response(200, json={"reponse": reponse})
+    assert [d["total"] for d in poser(monkeypatch, agent).json()["tous_devis"]] == totaux
+
+
 @pytest.mark.parametrize("code,indice", [(404, "pas publié"), (403, "pas publié"), (500, "momentanément indisponible")])
 def test_panne_n8n_expliquee(monkeypatch, code, indice):
     r = poser(monkeypatch, lambda _: httpx.Response(code))
@@ -174,3 +197,40 @@ def test_question_trop_longue_expliquee(monkeypatch):
     r = poser(monkeypatch, lambda _: httpx.Response(200, json={"reponse": "Oui."}), "a" * (main.QUESTION_MAX + 1))
     assert r.status_code == 422 and "trop longue" in r.json()["detail"]
     assert poser(monkeypatch, lambda _: httpx.Response(200, json={"reponse": "Oui."}), "a" * main.QUESTION_MAX).status_code == 200
+
+
+@pytest.mark.parametrize("premiere,seconde,attendu", [
+    ("prete", "prete", [b"1", b"suite"]), ("perdue", "prete", [b"2", b"suite"]), ("en panne", "prete", [b"2", b"suite"]),
+    ("lente", "perdue", [b"1", b"suite"]), ("en panne", "en panne", None)])
+def test_connexion_vocale_perdue(monkeypatch, premiere, seconde, attendu):
+    """Une connexion qui se perd ne retarde pas la voix : une autre part, et l'essai perdant est refermé."""
+    lances, refermes = [], []
+
+    async def audio(texte, famille):
+        lances.append(famille)
+        numero = len(lances)
+        etat = (premiere, seconde)[numero - 1]
+        try:
+            if etat == "en panne":
+                raise OSError
+            await asyncio.sleep({"perdue": 30, "lente": 0.07}.get(etat, 0))
+            yield str(numero).encode()
+            yield b"suite"
+        finally:
+            refermes.append(numero)
+
+    async def ecouter():
+        morceaux = [m async for m in voice.synthetiser("Bonjour")]
+        await asyncio.sleep(0)
+        return morceaux
+
+    monkeypatch.setattr(voice, "_audio", audio)
+    monkeypatch.setattr(voice, "RELANCE_VOIX_S", 0.05)
+    if attendu is None:
+        with pytest.raises(voice.ErreurVoix):
+            asyncio.run(ecouter())
+    else:
+        assert asyncio.run(ecouter()) == attendu
+    assert sorted(refermes) == list(range(1, len(lances) + 1))  # aucune connexion oubliée
+    if premiere == "prete":
+        assert len(lances) == 1

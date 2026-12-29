@@ -70,7 +70,7 @@ Measured on 28 and 29 December 2026, on a slow home connection:
 
 | Check | Result |
 |---|---|
-| Unit and API tests | 77 of 77 pass |
+| Unit and API tests | 102 of 102 pass |
 | Retrieval | 21 of 21 expected sections in the top 4, 8 of 8 off-topic questions rejected, 4 of 4 follow-ups |
 | Voice pipeline, synthetic voice | 9 of 9 exchanges with Gemini, 4 of 4 with Groq as main model |
 | End of recording to first audio | 2.7 to 5.9 s in 9 exchanges with the 8 s Gemini limit. Before that limit, the slowest took 43 s |
