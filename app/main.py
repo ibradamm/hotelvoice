@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 import qrcode
 from dotenv import load_dotenv
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, UploadFile
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -30,6 +30,7 @@ RACINE = Path(__file__).parent.parent
 load_dotenv(RACINE / ".env")
 TAILLE_AUDIO_MAX = 20 * 1024 * 1024
 DELAI_VOIX_S = 8
+DELAI_GEMINI_S = float(os.getenv("GEMINI_DELAI_S") or 8)
 REPONSE_MONTANT_NON_VERIFIE = ("Je préfère ne pas vous annoncer un montant que je n'ai pas vérifié. "
                                "Donnez-moi vos dates, le type de chambre et le nombre de personnes, "
                                "et je calculerai un devis officiel.")
@@ -51,6 +52,8 @@ class Memoire(OrderedDict):
 TOURS = Memoire(200)      # un tour = une question et sa réponse
 SESSIONS = Memoire(100)   # question précédente et montants officiels déjà calculés
 ETAT = {}
+DEMARRAGE = secrets.token_hex(4)  # change à chaque lancement : l'interface sait que la mémoire de n8n est repartie de zéro
+SANS_CACHE = {"Cache-Control": "no-cache"}  # le navigateur vérifie toujours s'il a la dernière version de l'interface
 
 
 @asynccontextmanager
@@ -132,6 +135,25 @@ def outil_prix(p: dict = Body(), x_turn_id: str = Header(), x_session_id: str = 
 def outil_relais(p: dict = Body(), x_turn_id: str = Header()):
     return executer_outil("relais_humain", x_turn_id, p, lambda: {
         "ticket": f"REL-{secrets.token_hex(2).upper()}", "destinataire": "réception (simulation)"})
+
+
+@app.post("/gemini/{chemin:path}")
+async def relais_gemini(chemin: str, requete: Request):
+    """Transmet à Google l'appel du nœud Gemini de n8n, avec une limite de temps que ce nœud n'offre pas.
+
+    Lenteur, quota ou panne : on répond 409, un code que n8n ne retente pas. Le modèle de secours prend donc le relais aussitôt.
+    La clé vient de n8n à chaque appel ; ce relais n'en contient aucune.
+    """
+    try:
+        async with asyncio.timeout(DELAI_GEMINI_S):
+            r = await ETAT["http"].post("https://generativelanguage.googleapis.com/" + chemin, params=requete.query_params,
+                                        content=await requete.body(), headers={
+                                            "Content-Type": "application/json", "x-goog-api-key": requete.headers.get("x-goog-api-key", "")})
+    except (TimeoutError, httpx.HTTPError):
+        raise HTTPException(409, "Gemini est trop lent ou injoignable.")
+    if r.status_code == 429 or r.status_code >= 500:
+        raise HTTPException(409, f"Gemini est saturé (code {r.status_code}).")
+    return Response(r.content, r.status_code, media_type=r.headers.get("content-type"))
 
 
 # --- Garde-fou de sortie ------------------------------------------------------------------------
@@ -244,12 +266,19 @@ async def api_etat():
         n8n = (await ETAT["http"].get(url, timeout=3)).status_code == 200
     except (httpx.HTTPError, KeyError):
         n8n = False
-    return {"n8n": n8n, "stt": bool(os.getenv("GROQ_API_KEY")), "extraits": len(ETAT["rag"].extraits)}
+    return {"demarrage": DEMARRAGE, "n8n": n8n, "stt": bool(os.getenv("GROQ_API_KEY")), "extraits": len(ETAT["rag"].extraits)}
 
 
 @app.get("/")
 def accueil():
-    return FileResponse(RACINE / "app" / "static" / "index.html")
+    return FileResponse(RACINE / "app" / "static" / "index.html", headers=SANS_CACHE)
 
 
-app.mount("/static", StaticFiles(directory=RACINE / "app" / "static"), name="static")
+class FichiersInterface(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        reponse = super().file_response(*args, **kwargs)
+        reponse.headers.update(SANS_CACHE)
+        return reponse
+
+
+app.mount("/static", FichiersInterface(directory=RACINE / "app" / "static"), name="static")

@@ -54,7 +54,8 @@ def importer(env: dict):
          "data": {"name": "X-Internal-Token", "value": env["INTERNAL_TOKEN"]}},
         {"id": "hotelvoiceGroq", "name": "HotelVoice Groq", "type": "groqApi", "data": {"apiKey": env["GROQ_API_KEY"]}},
         {"id": "hotelvoiceGemini", "name": "HotelVoice Gemini", "type": "googlePalmApi",
-         "data": {"host": "https://generativelanguage.googleapis.com", "apiKey": env["GEMINI_API_KEY"] or "non-configuree"}}]
+         # via FastAPI, qui limite l'attente : au-delà, Groq répond
+         "data": {"host": "http://127.0.0.1:8000/gemini", "apiKey": env["GEMINI_API_KEY"] or "non-configuree"}}]
     workflow = json.loads((RACINE / "n8n" / "workflow.json").read_text(encoding="utf-8"))
     modeles = {n["name"]: n for n in workflow["nodes"]}
     modeles["Gemini"]["parameters"]["modelName"] = env["GEMINI_MODEL"]

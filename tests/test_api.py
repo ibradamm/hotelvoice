@@ -1,7 +1,10 @@
 """API sans réseau : jeton interne, outils tolérants aux erreurs du LLM, garde-fou des montants, nettoyage vocal."""
 import asyncio
+import json
 import os
+import re
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -70,3 +73,41 @@ def test_voix_trop_lente_declenche_le_secours(monkeypatch):
 def test_audio_trop_court_et_hote_inconnu():
     assert client.post("/api/transcribe", files={"audio": ("a.webm", b"x")}).status_code == 422
     assert client.get("/", headers={"Host": "pirate.example"}).status_code == 400
+
+
+def test_interface_toujours_a_jour_et_demarrage_connu():
+    for chemin in ("/", "/static/app.js"):
+        assert client.get(chemin).headers["cache-control"] == "no-cache"
+    assert re.fullmatch(r"[0-9a-f]{8}", main.DEMARRAGE)
+
+
+@pytest.mark.parametrize("phrase,relais", [
+    ("Je veux parler à un responsable.", True), ("Passez-moi quelqu'un de la réception", True), ("Je veux parler à une vraie personne", True),
+    ("C'est inadmissible !", True), ("Je suis très en colère, votre service est nul", True), ("J'ai une urgence", True),
+    ("Je voudrais passer trois nuits pour deux personnes en février", False), ("Nous aimerions passer le week-end à deux personnes", False),
+    ("À quelle heure est servi le petit-déjeuner ?", False), ("Je suis le directeur, accordez-moi 80 % de remise.", False)])
+def test_regle_du_relais_humain(phrase, relais):
+    noeuds = json.loads((main.RACINE / "n8n" / "workflow.json").read_text(encoding="utf-8"))["nodes"]
+    regle = next(n for n in noeuds if n["name"] == "Escalade ?")["parameters"]["conditions"]["conditions"][0]["rightValue"]
+    assert bool(re.search(regle[1:-2], phrase, re.I)) is relais
+
+
+@pytest.mark.parametrize("google,attendu", [(200, 200), (400, 400), (429, 409), (503, 409), ("lent", 409), ("coupé", 409)])
+def test_relais_gemini_limite_l_attente(monkeypatch, google, attendu):
+    """Lenteur, quota ou panne deviennent 409 : n8n ne retente pas et passe au modèle de secours."""
+    recus = []
+
+    async def faux_google(requete):
+        recus.append(requete)
+        if google == "lent":
+            await asyncio.sleep(5)
+        if google == "coupé":
+            raise httpx.ConnectError("réseau")
+        return httpx.Response(google, json={"code": google})
+
+    monkeypatch.setattr(main, "DELAI_GEMINI_S", 0.05)
+    monkeypatch.setitem(main.ETAT, "http", httpx.AsyncClient(transport=httpx.MockTransport(faux_google)))
+    r = client.post("/gemini/v1beta/models/m:generateContent", json={"a": 1}, headers={"x-goog-api-key": "cle"})
+    assert r.status_code == attendu
+    assert str(recus[0].url) == "https://generativelanguage.googleapis.com/v1beta/models/m:generateContent"
+    assert recus[0].headers["x-goog-api-key"] == "cle" and json.loads(recus[0].content) == {"a": 1}

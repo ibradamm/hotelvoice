@@ -6,16 +6,23 @@
 <title>Palais Zafir · Conciergerie vocale</title>
 <link rel="icon" href="/static/etoile.svg" type="image/svg+xml">
 <link rel="preload" href="/static/police/google-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=4">
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-etat="repos">
 <svg width="0" height="0" class="cache" aria-hidden="true">
   <symbol id="i-micro" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3ZM6 11.5a6 6 0 0 0 12 0M12 17.5V21"/></symbol>
   <symbol id="i-envoi" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
-  <symbol id="i-attente" viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 1-8 8"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></symbol>
-  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></symbol>
+  <symbol id="i-fermer" viewBox="0 0 24 24"><path d="m6.5 6.500 11 11M17.500 6.500l-11 11"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+  <symbol id="i-volet" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="2.500"/><path d="M14.500 5v14"/></symbol>
+  <symbol id="i-son" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></symbol>
+  <symbol id="i-muet" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM16 9.500l5 5M21 9.500l-5 5"/></symbol>
+  <symbol id="i-reglages" viewBox="0 0 24 24"><path d="M4 7.500h9M19 7.500h1M4 16.500h1M11 16.500h9"/><circle cx="16" cy="7.500" r="2.600"/><circle cx="8" cy="16.500" r="2.600"/></symbol>
+  <symbol id="i-corbeille" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.500 10.500v5.500M13.500 10.500v5.500"/></symbol>
+  <symbol id="i-modifier" viewBox="0 0 24 24"><path d="M5 19l.8-3.800L16.200 4.800l3 3L8.800 18.200ZM14 7l3 3"/></symbol>
+  <symbol id="i-bas" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
   <symbol id="i-suite" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
   <symbol id="i-tasse" viewBox="0 0 24 24"><path d="M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4ZM16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8.500 3.500v2M12.500 3.500v2"/></symbol>
   <symbol id="i-date" viewBox="0 0 24 24"><rect x="4" y="5.500" width="16" height="14.500" rx="2"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/></symbol>
@@ -26,26 +33,29 @@
 <div class="aurore" aria-hidden="true"></div>
 
 <header>
+  <button id="menu" class="rond" type="button" aria-label="Afficher ou masquer le menu" title="Menu"><svg><use href="#i-menu"/></svg></button>
   <img src="/static/etoile.svg" alt="" width="30" height="30">
   <strong class="marque">Palais Zafir</strong>
   <span class="sous-marque">Conciergerie vocale</span>
   <span id="service" class="service" role="status">Vérification…</span>
-  <button id="theme" class="rond" type="button" aria-label="Changer de thème clair ou sombre" title="Thème clair ou sombre"><svg><use href="#i-theme"/></svg></button>
+  <button id="voix" class="rond" type="button" aria-label="Lire les réponses à voix haute"><svg><use id="voix-icone" href="#i-son"/></svg></button>
+  <button id="ouvrir-reglages" class="rond" type="button" aria-label="Réglages" title="Réglages"><svg><use href="#i-reglages"/></svg></button>
+  <button id="volet" class="rond" type="button" aria-label="Afficher ou masquer les détails" title="Détails de la réponse"><svg><use href="#i-volet"/></svg></button>
   <button id="nouvelle" class="pilule" type="button">Nouvelle conversation</button>
 </header>
 
 <div class="fenetre">
-  <nav aria-label="Raccourcis et historique">
+  <nav aria-label="Exemples et conversations">
     <h2>Essayer</h2>
     <div class="essais">
       <button type="button" data-question="À quelle heure est servi le petit-déjeuner ?"><svg><use href="#i-tasse"/></svg>Petit-déjeuner</button>
-      <button type="button" data-question="Avez-vous une chambre pour deux adultes du 10 au 13 février 2027 ?"><svg><use href="#i-date"/></svg>Disponibilités</button>
-      <button type="button" data-question="Quel est le prix de la Chambre Deluxe Patio pour deux adultes du 10 au 13 février 2027, avec le petit-déjeuner ?"><svg><use href="#i-devis"/></svg>Prix d'un séjour</button>
+      <button type="button" data-question="Avez-vous une chambre pour deux adultes {sejour} ?"><svg><use href="#i-date"/></svg>Disponibilités</button>
+      <button type="button" data-question="Quel est le prix de la Chambre Deluxe Patio pour deux adultes {sejour}, avec le petit-déjeuner ?"><svg><use href="#i-devis"/></svg>Prix d'un séjour</button>
       <button type="button" data-question="Puis-je venir avec mon chien ?"><svg><use href="#i-animal"/></svg>Animaux</button>
       <button type="button" data-question="Je veux parler à un responsable."><svg><use href="#i-humain"/></svg>Joindre la réception</button>
     </div>
-    <h2>Historique</h2>
-    <div id="historique"><p class="vide">Vos questions s'afficheront ici.</p></div>
+    <h2>Conversations</h2>
+    <div id="historique"></div>
     <p class="mention">Hôtel fictif, projet de démonstration.</p>
   </nav>
 
@@ -55,7 +65,7 @@
         <h1>Que puis-je faire pour vous ?</h1>
         <p>Appuyez sur Parler et posez votre question à voix haute, ou choisissez un exemple.</p>
         <div class="exemples">
-          <button type="button" data-question="Avez-vous une chambre pour deux adultes du 10 au 13 février 2027 ?">
+          <button type="button" data-question="Avez-vous une chambre pour deux adultes {sejour} ?">
             <svg viewBox="0 0 300 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
               <defs><linearGradient id="nuit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1a4a"/><stop offset="1" stop-color="#3a55c4"/></linearGradient>
               <linearGradient id="lueur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7c65a"/><stop offset="1" stop-color="#d9683c"/></linearGradient></defs>
@@ -68,7 +78,7 @@
             </svg>
             <span class="legende"><b>Disponibilités</b>Trouver une chambre libre<svg><use href="#i-suite"/></svg></span>
           </button>
-          <button type="button" data-question="Quel est le prix de la Chambre Deluxe Patio pour deux adultes du 10 au 13 février 2027, avec le petit-déjeuner ?">
+          <button type="button" data-question="Quel est le prix de la Chambre Deluxe Patio pour deux adultes {sejour}, avec le petit-déjeuner ?">
             <svg viewBox="0 0 300 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
               <defs><pattern id="points" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.300" fill="#8ab4f8" opacity=".55"/></pattern></defs>
               <path fill="#0a0c12" d="M0 0h300v260H0z"/><path fill="url(#points)" d="M0 0h300v260H0z"/>
@@ -90,19 +100,23 @@
           </button>
         </div>
       </div>
+      <div id="tours" role="log"></div>
+      <div id="suites" aria-label="Questions suggérées"></div>
+      <div id="fin"></div>
     </div>
 
     <div class="commande">
+      <button id="bas" class="rond" type="button" aria-label="Aller à la fin de la conversation" hidden><svg><use href="#i-bas"/></svg></button>
       <p id="erreur" role="alert" hidden></p>
       <form id="saisie">
         <label class="cache" for="texte">Votre question</label>
-        <input id="texte" maxlength="1000" autocomplete="off" placeholder="Écrivez votre question">
+        <textarea id="texte" rows="1" maxlength="1000" placeholder="Écrivez votre question"></textarea>
         <canvas id="onde" width="900" height="60" aria-hidden="true"></canvas>
         <div class="actions">
           <input id="fichier" class="cache" type="file" accept="audio/*">
           <label class="rond" for="fichier" title="Importer un audio"><svg><use href="#i-plus"/></svg><span class="cache">Importer un audio</span></label>
-          <p id="etat" role="status">Appuyez pour parler</p>
-          <button id="envoyer" class="rond" type="submit" aria-label="Envoyer le texte" title="Envoyer le texte"><svg><use href="#i-envoi"/></svg></button>
+          <p id="etat" role="status"></p>
+          <button id="annuler" type="button">Annuler</button>
           <button id="micro" type="button"><svg aria-hidden="true"><use id="micro-icone" href="#i-micro"/></svg><span id="micro-texte">Parler</span></button>
         </div>
       </form>
@@ -120,7 +134,19 @@
       <dl id="latences"><p class="vide">Mesuré à chaque question.</p></dl></details>
   </aside>
 </div>
+<dialog id="reglages" aria-labelledby="titre-reglages">
+  <form method="dialog">
+    <header><h2 id="titre-reglages">Réglages</h2><button class="rond" aria-label="Fermer les réglages"><svg><use href="#i-fermer"/></svg></button></header>
+    <label class="champ" for="choix-micro">Micro<select id="choix-micro" disabled><option>Recherche des micros</option></select></label>
+    <div class="test"><button id="tester-micro" type="button" class="lien">Tester le micro</button><meter id="jauge" aria-label="Niveau du micro"></meter></div>
+    <p id="avis-micro" role="status"></p>
+    <label class="champ" for="envoi-auto"><span>Envoyer quand je me tais<small>Sinon, appuyez sur Envoyer à la fin de votre phrase.</small></span><input id="envoi-auto" type="checkbox"></label>
+    <label class="champ" for="lecture"><span>Lire les réponses à voix haute</span><input id="lecture" type="checkbox"></label>
+    <label class="champ" for="theme">Apparence<select id="theme"><option value="sombre">Sombre</option><option value="clair">Clair</option></select></label>
+    <div class="champ"><span>Conversations<small>Elles restent dans ce navigateur.</small></span><button id="tout-effacer" type="button" class="lien">Tout effacer</button></div>
+  </form>
+</dialog>
 <audio id="lecteur"></audio>
-<script src="/static/app.js?v=3"></script>
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>
