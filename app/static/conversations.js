@@ -1,5 +1,5 @@
 /** Conversations et réglages, gardés dans ce navigateur uniquement (localStorage). */
-const MAXIMUM = 30;
+const MAXIMUM = 100;
 const UNE_HEURE = 3600 * 1000;
 
 function lire(cle, defaut) {
@@ -9,15 +9,22 @@ function lire(cle, defaut) {
 export const reglages = { micro: "", envoiAuto: true, voix: true, theme: "sombre", ...lire("reglages", {}) };
 export function regler(nom, valeur) {
   reglages[nom] = valeur;
-  localStorage.setItem("reglages", JSON.stringify(reglages));
+  localStorage.setItem("reglages", JSON.stringify({ ...lire("reglages", {}), [nom]: valeur }));  // un autre onglet a pu en changer un autre
 }
 
-export const lister = () => lire("conversations", []);
+/** Ignore tout élément illisible : d'autres projets locaux peuvent partager cette adresse, donc ce stockage. */
+export function lister() {
+  const liste = lire("conversations", []);
+  return Array.isArray(liste) ? liste.filter((c) => c?.id && Array.isArray(c.tours) && c.tours.every((t) => t?.r && t.mesures)) : [];
+}
 export const nouvelle = () => ({ id: crypto.randomUUID(), titre: "", tours: [] });
 
-/** Relit la liste avant d'écrire : deux onglets ouverts ne s'effacent pas l'un l'autre. */
+/** Relit la liste avant d'écrire et réunit les échanges : deux onglets ouverts ne s'effacent pas l'un l'autre. */
 export function sauver(conversation) {
-  const liste = [conversation, ...lister().filter((c) => c.id !== conversation.id)].slice(0, MAXIMUM);
+  const connues = lister(), ici = conversation.tours;
+  const ailleurs = connues.find((c) => c.id === conversation.id)?.tours.filter((t) => !ici.some((u) => u.r.turnId === t.r.turnId)) ?? [];
+  if (ailleurs.length) { ici.push(...ailleurs); ici.sort((a, b) => a.heure - b.heure); }
+  const liste = [conversation, ...connues.filter((c) => c.id !== conversation.id)].slice(0, MAXIMUM);
   for (; liste.length; liste.pop()) {  // stockage plein : on retire les plus anciennes
     try { return localStorage.setItem("conversations", JSON.stringify(liste)); } catch { /* on réessaie */ }
   }

@@ -1,21 +1,23 @@
 /** Interface de HotelVoice : une question (voix ou texte) -> /api/chat -> réponse affichée puis lue. */
-import { AUCUN_MICRO, DetecteurParole, listerMicros, mesurer, ouvrirMicro } from "./micro.js";
+import { AUCUN_MICRO, DetecteurParole, listerMicros, mesurer, nomMicro, ouvrirMicro } from "./micro.js";
 import * as C from "./conversations.js";
 
 const $ = (id) => document.getElementById(id);
 const { reglages, regler } = C;
 const lecteur = $("lecteur");
-const etroit = matchMedia("(max-width: 1240px)");
+const etroit = matchMedia("(max-width: 1240px)"), empile = matchMedia("(max-width: 900px)");
 const DUREE_MAX_MS = 60000;
 const AUDIO_MAX_OCTETS = 20 * 1024 * 1024;
 
 let etat = "repos";              // repos, demande (autorisation du micro), ecoute, reflexion, parole
 let conversation = C.nouvelle();
-let demarrage = null;            // identifiant du démarrage du serveur : la mémoire de n8n ne lui survit pas
+let depuis = -500;               // moment du dernier changement d'état
+let demarrage = import.meta.url.split("/").at(-2);  // démarrage du serveur, lu dans l'adresse de ce fichier : la mémoire de n8n ne lui survit pas
 let nombreMicros = null;          // inconnu tant que Chrome n'a pas répondu
 let ecoute = null;               // enregistrement en cours
 let requete = null;              // question en cours, annulable
 let finLecture = null;           // termine la lecture en cours
+const enCours = new Map();       // questions qui attendent leur réponse, par conversation
 const puces = new WeakMap();     // bouton « détails » de chaque réponse
 
 // --- Outils d'affichage ---
@@ -42,14 +44,15 @@ function bouton(libelle, action, classe = "", nomIcone = "") {
 }
 /** Action irréversible : le premier clic demande confirmation, le second agit. */
 function confirmer(b, question, action) {
-  const initial = [...b.childNodes];
-  const desarmer = () => { b.classList.remove("arme"); b.replaceChildren(...initial); };
+  const initial = [...b.childNodes], nom = b.getAttribute("aria-label");
+  const montrer = (arme) => { b.classList.toggle("arme", arme); b.replaceChildren(...(arme ? [question] : initial)); if (nom) b.setAttribute("aria-label", arme ? question : nom); };
+  const desarmer = () => montrer(false);
   b.onblur = b.onmouseleave = desarmer;
   b.onclick = (e) => {
     e.stopPropagation();
+    if (e.detail > 1) return;  // un double clic ne vaut pas une confirmation
     if (b.classList.contains("arme")) { desarmer(); return action(); }
-    b.classList.add("arme");
-    b.replaceChildren(question);
+    montrer(true);
   };
 }
 /** Message au-dessus de la saisie, avec une action possible. Sans argument : l'efface. */
@@ -93,10 +96,18 @@ function majBouton() {
   if (etat === "repos") $("etat").textContent = $("texte").value.trim() ? "Entrée pour envoyer" : nombreMicros === 0 ? "Aucun micro détecté" : "Appuyez sur Parler";
 }
 function changerEtat(nouveau, texte = "") {
+  if (nouveau !== etat) depuis = performance.now();
   etat = nouveau;
+  $("fichier").disabled = !["repos", "parole"].includes(nouveau);
   document.body.dataset.etat = nouveau;
   $("etat").textContent = texte;
   majBouton();
+}
+/** Le bouton change de rôle sous le curseur (envoi automatique, double clic) : un clic de souris trop proche visait l'ancien rôle. */
+function cliquerPrincipal(e) {
+  const action = actionPrincipale();
+  if (e.detail && performance.now() - depuis < 500 && !["ecrire", "interrompre"].includes(action)) return;
+  BOUTONS[action][2]();
 }
 /** Échap ou bouton : arrête ce qui est en cours, quel que soit l'état. */
 function toutArreter() {
@@ -114,7 +125,7 @@ async function appeler(url, options) {
     throw new Error("Le serveur ne répond pas. Relancez demarrer.bat, puis réessayez.");
   }
   const corps = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(typeof corps.detail === "string" ? corps.detail : "Demande refusée par le serveur.");
+  if (!r.ok) throw Object.assign(new Error(typeof corps.detail === "string" ? corps.detail : "Demande refusée par le serveur."), { code: r.status });
   return corps;
 }
 async function verifierService() {
@@ -132,7 +143,8 @@ async function verifierService() {
 async function majMicros() {
   const micros = await listerMicros();
   nombreMicros = micros.length;
-  const options = micros.length ? [new Option("Micro par défaut de Windows", ""), ...micros.filter((m) => !["default", "communications", ""].includes(m.deviceId))
+  const defaut = micros.find((m) => m.deviceId === "default" && m.label);
+  const options = micros.length ? [new Option(defaut ? `Par défaut : ${nomMicro(defaut)}` : "Micro par défaut de Windows", ""), ...micros.filter((m) => !["default", "communications", ""].includes(m.deviceId))
     .map((m, i) => new Option(m.label || `Micro ${i + 1}`, m.deviceId))] : [new Option("Aucun micro détecté", "")];
   $("choix-micro").replaceChildren(...options);
   $("choix-micro").disabled = !micros.length;
@@ -140,6 +152,8 @@ async function majMicros() {
   if (nombreMicros && $("erreur").dataset.message === AUCUN_MICRO) signaler();  // le micro vient d'être branché
   majBouton();
 }
+
+const microMuet = (nom) => `Le micro « ${nom} » n'envoie aucun son. Vérifiez qu'il n'est pas coupé, ou choisissez-en un autre.`;
 
 async function ecouter() {
   toutArreter();
@@ -156,7 +170,7 @@ async function ecouter() {
   }
   if (ecoute !== moi) return flux.getTracks().forEach((p) => p.stop());  // annulé pendant la demande
 
-  const enregistreur = new MediaRecorder(flux), morceaux = [], detecteur = new DetecteurParole();
+  const enregistreur = new MediaRecorder(flux), morceaux = [], detecteur = new DetecteurParole(), micro = nomMicro(flux.getAudioTracks()[0]);
   let avant = performance.now(), envoyer = false;
   moi.finir = (envoi) => {
     if (ecoute !== moi) return;
@@ -171,7 +185,7 @@ async function ecouter() {
   enregistreur.ondataavailable = (e) => morceaux.push(e.data);
   enregistreur.onstop = () => {
     flux.getTracks().forEach((p) => p.stop());
-    if (envoyer) traiterAudio(new File(morceaux, "question.webm", { type: enregistreur.mimeType }));
+    if (envoyer) traiterAudio(new File(morceaux, "question.webm", { type: enregistreur.mimeType }), true);
   };
   flux.getAudioTracks()[0].onended = () => moi.finir(true);  // micro débranché : on garde ce qui a été dit
   const limite = setTimeout(() => moi.finir(true), DUREE_MAX_MS);
@@ -182,7 +196,8 @@ async function ecouter() {
     document.body.style.setProperty("--volume", Math.min(volume * 4, 0.5).toFixed(2));  // l'aurore et le bouton suivent la voix
     if (!reglages.envoiAuto) return;
     if (avis === "fin") moi.finir(true);
-    if (avis === "rien") { moi.finir(false); signaler("Je n'ai rien entendu. Vérifiez le micro choisi dans les réglages, puis réessayez.", "Réessayer", ecouter); }
+    if (avis === "rien") { moi.finir(false); signaler(`Je n'ai rien entendu avec le micro « ${micro} ». Parlez plus près, ou choisissez-en un autre dans les réglages.`, "Réessayer", ecouter); }
+    if (avis === "muet") { moi.finir(false); signaler(microMuet(micro), "Choisir un micro", ouvrirReglages); }
   });
   enregistreur.start();
   changerEtat("ecoute", reglages.envoiAuto ? "Je vous écoute. J'envoie dès que vous vous taisez" : "Je vous écoute. Appuyez sur Envoyer");
@@ -204,9 +219,9 @@ function dessinerOnde(onde) {
 
 // --- Une question, une réponse ---
 /** Enveloppe commune : une seule requête à la fois, annulable, avec un message d'attente dans le fil. */
-async function patienter(texte, travail) {
-  const controle = requete = new AbortController();
-  const attente = el("div", "", "bulle attente"), message = el("em", texte);
+async function patienter(texte, travail, envoi = {}) {
+  const controle = requete = envoi.controle = new AbortController();
+  const attente = envoi.attente = el("div", "", "bulle attente"), message = el("em", texte);
   attente.append(el("small", "Yasmine, concierge"), message, el("i"), el("i"), el("i"));
   $("tours").append(attente);
   defiler();
@@ -222,19 +237,33 @@ async function patienter(texte, travail) {
   return resultat;
 }
 
-async function traiterAudio(fichier) {
+async function traiterAudio(fichier, duMicro = false) {
   signaler();
   if (fichier.size > AUDIO_MAX_OCTETS) return signaler("Ce fichier dépasse 20 Mo. Choisissez un enregistrement plus court.");
   arreterLecture();
   const debut = performance.now(), corps = new FormData();
   corps.append("audio", fichier);
-  const { valeur, erreur, actuelle } = await patienter("Transcription de votre voix", (signal) => appeler("/api/transcribe", { method: "POST", body: corps, signal }));
-  if (!actuelle) return;
-  if (erreur) return signaler(erreur.message, "Réessayer", () => traiterAudio(fichier));
+  let arretVisible = 0;
+  const { valeur, erreur, actuelle } = await patienter("Transcription de votre voix", (signal) => {
+    arretVisible = depuis;
+    return appeler("/api/transcribe", { method: "POST", body: corps, signal });
+  });
+  if (!actuelle) return valeur && signaler("Votre question dictée n'a pas été envoyée.", "La reprendre", () => reprendre(valeur.texte));
+  // Rien d'audible : on réécoute. Panne : on renvoie le même enregistrement.
+  if (erreur) return signaler(erreur.message, "Réessayer", duMicro && erreur.code === 422 ? ecouter : () => traiterAudio(fichier, duMicro));
   poser(valeur.texte, debut, valeur.stt_ms);
+  depuis = arretVisible;  // pour la personne, « Arrêter » est affiché depuis la transcription
+}
+/** Remet une question dans la zone de saisie pour la corriger. */
+function reprendre(texte) {
+  annulerEcoute();
+  $("texte").value = texte;
+  ajusterSaisie();
+  $("texte").focus();
 }
 function envoyerTexte() {
   const texte = $("texte").value.trim();
+  if (texte && etat === "demande") annulerEcoute();
   if (!texte || !["repos", "parole"].includes(etat)) return;
   $("texte").value = "";
   ajusterSaisie();
@@ -247,27 +276,32 @@ async function poser(texte, debut = performance.now(), stt_ms = null) {
   signaler();
   $("suites").replaceChildren();
   const tour = { question: texte, oral: stt_ms !== null, reprise: C.estOubliee(sienne, demarrage), demarrage };
-  const bulle = afficherQuestion(tour);
+  document.querySelector("#tours > .reprise")?.remove();  // la bulle porte déjà l'avertissement
+  const envoi = { conversation: sienne, bulle: afficherQuestion(tour) };
+  sienne.titre ||= texte;
+  sienne.attente = tour;  // enregistrée dès l'envoi : ni un rechargement ni une panne ne la fait disparaître
+  C.sauver(sienne);
+  enCours.set(sienne.id, envoi);
+  afficherListe();
   const { valeur: r, erreur, actuelle } = await patienter("Yasmine cherche la réponse", (signal) => appeler("/api/chat", {
-    method: "POST", headers: { "Content-Type": "application/json" }, signal, body: JSON.stringify({ message: texte, sessionId: sienne.id }) }));
-  if (sienne.supprimee) return;
+    method: "POST", headers: { "Content-Type": "application/json" }, signal, body: JSON.stringify({ message: texte, sessionId: sienne.id }) }), envoi);
+  enCours.delete(sienne.id);
+  if (sienne.supprimee || (!actuelle && !C.lister().some((c) => c.id === sienne.id))) return;  // conversation supprimée entre-temps
   if (erreur) {
-    if (actuelle) afficherEchec(bulle, erreur.message, texte);
+    if (actuelle) afficherEchec(envoi.bulle, erreur.message, texte);
     return;
+  }
+  demarrage = tour.demarrage = r.demarrage;
+  if (!tour.reprise && C.estOubliee(sienne, demarrage)) {  // le serveur a redémarré pendant que la page restait ouverte
+    tour.reprise = true;
+    if (actuelle) envoi.bulle.replaceWith(afficherQuestion(tour));
   }
   Object.assign(tour, { r, heure: Date.now(), mesures: { ...r.latences, stt_ms, tts_ms: null, total: performance.now() - debut } });
-  // Après un changement de conversation, on relit la version enregistrée : elle a pu avancer ou être supprimée.
-  const cible = actuelle ? sienne : C.lister().find((c) => c.id === sienne.id) || (sienne.tours.length ? null : sienne);
-  if (!cible) return;
-  cible.titre ||= texte;
-  cible.tours.push(tour);
-  C.sauver(cible);
-  if (!actuelle) {  // la réponse est rangée dans sa conversation, sans interrompre
-    if (conversation.id === cible.id) ouvrir(cible.id); else afficherListe();
-    return;
-  }
-  sessionStorage.setItem("ouverte", sienne.id);
+  delete sienne.attente;
+  sienne.tours.push(tour);
+  C.sauver(sienne);
   afficherListe();
+  if (!actuelle) return;  // rangée dans sa conversation, sans interrompre
   afficherReponse(tour);
   afficherDetails(tour);
   afficherSuites(r);
@@ -277,7 +311,9 @@ async function poser(texte, debut = performance.now(), stt_ms = null) {
   await lire(tour, () => {
     Object.assign(tour.mesures, { tts_ms: performance.now() - avantVoix, total: performance.now() - debut });
     C.sauver(sienne);
-    if (conversation === sienne) { majPuce(tour); if (sienne.tours.at(-1) === tour) afficherLatences(tour.mesures); }
+    if (conversation !== sienne) return;
+    majPuce(tour);
+    if (puces.get(tour).getAttribute("aria-pressed") === "true") afficherLatences(tour.mesures);  // sauf si une autre réponse est affichée
   });
 }
 
@@ -286,8 +322,11 @@ function lire(tour, auPremierSon = () => {}) {
   arreterLecture();
   changerEtat("parole", "La voix arrive");
   return new Promise((resoudre) => {
+    let garde;  // plus aucun son pendant 10 s : la voix du navigateur prend le relais
+    const surveiller = () => { clearTimeout(garde); garde = setTimeout(() => lecteur.onerror?.(), 10000); };
     const fin = () => {
       if (finLecture !== fin) return;
+      clearTimeout(garde);
       finLecture = null;
       changerEtat("repos");
       resoudre();
@@ -295,14 +334,20 @@ function lire(tour, auPremierSon = () => {}) {
     const premierSon = () => { if (finLecture === fin) { $("etat").textContent = "Yasmine vous répond"; auPremierSon(); auPremierSon = () => {}; } };
     finLecture = fin;
     if (tour.demarrage !== demarrage) return voixDuNavigateur(tour.r.reponse, premierSon, fin);  // le serveur a oublié ce tour
-    lecteur.onplaying = premierSon;
+    lecteur.onplaying = () => { clearTimeout(garde); premierSon(); };
+    lecteur.onwaiting = surveiller;
     lecteur.onended = fin;
     lecteur.onerror = () => {
       if (finLecture !== fin) return;
+      clearTimeout(garde);
+      lecteur.onerror = lecteur.onwaiting = null;
+      lecteur.removeAttribute("src");  // le flux en panne ne doit pas reprendre par-dessus
+      lecteur.load();
       signaler("Voix principale indisponible : voix du navigateur utilisée.");
       voixDuNavigateur(tour.r.reponse, premierSon, fin);
     };
     lecteur.src = "/api/tts/" + tour.r.turnId;
+    surveiller();
     lecteur.play().catch((e) => { if (e.name === "NotAllowedError" && finLecture === fin) { signaler("Chrome a bloqué le son.", "Écouter", () => lire(tour)); fin(); } });
   });
 }
@@ -316,7 +361,7 @@ function voixDuNavigateur(texte, premierSon, fin) {
   speechSynthesis.speak(parole);
 }
 function arreterLecture() {
-  lecteur.onerror = null;
+  lecteur.onerror = lecteur.onwaiting = null;
   lecteur.pause();
   window.speechSynthesis?.cancel();
   finLecture?.();
@@ -326,7 +371,7 @@ function arreterLecture() {
 function afficherQuestion(tour) {
   const b = el("div", "", "bulle client"), titre = el("small", tour.oral ? "Vous, transcription de votre voix" : "Vous");
   if (tour.reprise) b.append(el("p", "Reprise : Yasmine ne se souvient plus des échanges ci-dessus.", "reprise"));
-  titre.append(bouton("Modifier et renvoyer", () => { $("texte").value = tour.question; ajusterSaisie(); $("texte").focus(); }, "discret", "modifier"));
+  titre.append(bouton("Modifier et renvoyer", () => reprendre(tour.question), "discret", "modifier"));
   b.append(titre, el("span", embellir(tour.question)));
   $("tours").append(b);
   return b;
@@ -334,10 +379,10 @@ function afficherQuestion(tour) {
 function afficherReponse(tour) {
   const { r } = tour, b = el("div", "", "bulle concierge"), pied = el("div", "", "pied");
   b.append(el("small", "Yasmine, concierge"), el("span", embellir(r.reponse)));
-  if (r.devis) b.append(carteDevis(r.devis));
+  b.append(...(r.tous_devis ?? [r.devis].filter(Boolean)).map(carteDevis));
   const relais = r.outils.find((o) => o.nom === "relais_humain" && o.sortie.succes);
   if (relais) b.append(el("p", `Ticket ${relais.sortie.ticket} transmis à la ${relais.sortie.destinataire}.`, "carte"));
-  const puce = bouton("", () => { afficherDetails(tour); montrerVolet(); }, "puce");
+  const puce = bouton("", () => { afficherDetails(tour); montrerVolet(); if (empile.matches) $("outils").parentElement.scrollIntoView(); }, "puce");
   puces.set(tour, puce);
   puce.title = "Voir les outils, les sources et les temps de cette réponse";
   const copier = bouton("Copier", async () => {
@@ -395,22 +440,25 @@ function afficherListe() {
 function ouvrir(id) {
   annulerEcoute();
   arreterLecture();
-  requete = null;  // une réponse en cours sera rangée dans sa conversation
   signaler();
-  conversation = C.lister().find((c) => c.id === id) || C.nouvelle();
+  const rangee = C.lister().find((c) => c.id === id), envoi = rangee && enCours.get(id);
+  conversation = envoi?.conversation || rangee || C.nouvelle();
+  requete = envoi?.controle ?? null;  // une réponse attendue ailleurs sera rangée dans sa conversation
   sessionStorage.setItem("ouverte", conversation.id);
   $("tours").replaceChildren();
   $("suites").replaceChildren();
   for (const tour of conversation.tours) { afficherQuestion(tour); afficherReponse(tour); }
-  const dernier = conversation.tours.at(-1);
+  const { attente } = conversation, dernier = conversation.tours.at(-1);
   afficherDetails(dernier);
-  if (dernier) {
-    if (C.estOubliee(conversation, demarrage)) $("tours").append(el("p", "Yasmine ne se souvient plus de cette conversation : plus d'une heure a passé, ou l'application a redémarré. Rappelez-lui vos dates si vous continuez.", "reprise"));
-    else afficherSuites(dernier.r);
-    defiler();
-  } else { $("fil").scrollTop = 0; scrollTo(0, 0); }
+  if (envoi) {  // retour pendant la réponse : on retrouve la question et l'attente
+    envoi.bulle = afficherQuestion(attente);
+    $("tours").append(envoi.attente);
+  } else if (attente) afficherEchec(afficherQuestion(attente), "Réponse interrompue.", attente.question);
+  else if (C.estOubliee(conversation, demarrage)) $("tours").append(el("p", "Yasmine ne se souvient plus de cette conversation : plus d'une heure a passé, ou l'application a redémarré. Rappelez-lui vos dates si vous continuez.", "reprise"));
+  else if (dernier) afficherSuites(dernier.r);
+  if (dernier || attente) defiler(); else { $("fil").scrollTop = 0; scrollTo(0, 0); }
   afficherListe();
-  changerEtat("repos");
+  if (envoi) changerEtat("reflexion", "Échap pour arrêter"); else changerEtat("repos");
 }
 
 // --- Panneau de droite ---
@@ -495,10 +543,12 @@ async function testerMicro() {
   if (finirTest) return finirTest();
   const avis = $("avis-micro"), jauge = $("jauge");
   avis.textContent = "Dites quelques mots.";
-  let flux, fort = 0;
-  try { flux = await ouvrirMicro($("choix-micro").value); } catch (e) { avis.textContent = e.message; return; }
+  finirTest = () => {};  // un second clic pendant l'ouverture n'ouvre pas un second micro
+  let flux, fort = 0, muet = true;
+  try { flux = await ouvrirMicro($("choix-micro").value); } catch (e) { finirTest = null; avis.textContent = e.message; return; }
   await majMicros();
-  const arreterMesure = mesurer(flux, (volume) => { fort += volume > 0.02; jauge.value = Math.min(1, volume * 8); });
+  if (!$("reglages").open) { finirTest = null; return flux.getTracks().forEach((p) => p.stop()); }
+  const arreterMesure = mesurer(flux, (volume) => { fort += volume > 0.02; muet &&= volume <= DetecteurParole.SIGNAL_MIN; jauge.value = Math.min(1, volume * 8); });
   $("tester-micro").textContent = "Arrêter le test";
   const minuterie = setTimeout(() => finirTest?.(), 5000);
   finirTest = () => {
@@ -508,7 +558,8 @@ async function testerMicro() {
     flux.getTracks().forEach((p) => p.stop());
     jauge.value = 0;
     $("tester-micro").textContent = "Tester le micro";
-    avis.textContent = fort >= 5 ? "Le micro fonctionne." : "Micro ouvert, mais presque aucun son. Vérifiez qu'il n'est pas coupé, ou choisissez-en un autre.";
+    const nom = nomMicro(flux.getAudioTracks()[0]);
+    avis.textContent = fort >= 5 ? `Le micro « ${nom} » fonctionne.` : muet ? microMuet(nom) : `Presque aucun son avec le micro « ${nom} ». Parlez plus près, ou choisissez-en un autre.`;
   };
 }
 
@@ -521,7 +572,7 @@ function ajusterSaisie() {
 $("texte").oninput = ajusterSaisie;
 $("texte").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); envoyerTexte(); } };
 $("saisie").onsubmit = (e) => { e.preventDefault(); envoyerTexte(); };
-$("micro").onclick = () => BOUTONS[actionPrincipale()][2]();
+$("micro").onclick = cliquerPrincipal;
 $("annuler").onclick = annulerEcoute;
 $("fichier").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f && ["repos", "parole"].includes(etat)) traiterAudio(f); };
 document.querySelectorAll("[data-question]").forEach((b) => {
@@ -535,9 +586,11 @@ $("menu").onclick = (e) => { e.stopPropagation(); document.body.classList.toggle
 $("volet").onclick = () => document.body.classList.toggle("sans-volet");
 document.addEventListener("click", (e) => { if (!e.target.closest("nav")) document.body.classList.remove("menu-ouvert"); });
 $("voix").onclick = () => changerVoix(!reglages.voix);
-$("ouvrir-reglages").onclick = () => { annulerEcoute(); $("avis-micro").textContent = ""; majMicros(); $("reglages").showModal(); };
+function ouvrirReglages() { annulerEcoute(); $("avis-micro").textContent = ""; majMicros(); $("reglages").showModal(); }
+$("ouvrir-reglages").onclick = ouvrirReglages;
 $("reglages").onclose = () => finirTest?.();
 $("reglages").onclick = (e) => { if (e.target === $("reglages")) $("reglages").close(); };  // clic à côté de la fenêtre
+$("reglages").onkeydown = (e) => { if (e.key === "Enter" && e.target.type === "checkbox") { e.preventDefault(); e.target.click(); } };
 $("choix-micro").onchange = (e) => regler("micro", e.target.value);
 $("tester-micro").onclick = testerMicro;
 $("envoi-auto").onchange = (e) => regler("envoiAuto", e.target.checked);
@@ -550,10 +603,12 @@ document.addEventListener("keydown", (e) => {
 });
 new IntersectionObserver(([e]) => { $("bas").hidden = e.isIntersecting; }, { rootMargin: "120px" }).observe($("fin"));
 navigator.mediaDevices?.addEventListener("devicechange", majMicros);
+addEventListener("storage", (e) => { if (e.key === "conversations") afficherListe(); });  // modifiées dans un autre onglet
+document.addEventListener("visibilitychange", () => { if (!document.hidden) verifierService(); });
 
 // --- Démarrage : on retrouve la conversation ouverte dans cet onglet ---
 appliquerReglages();
 majMicros();
-await verifierService();
 ouvrir(sessionStorage.getItem("ouverte"));
+verifierService();
 setInterval(verifierService, 20000);

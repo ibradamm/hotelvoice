@@ -29,11 +29,12 @@ from app import hotel, rag, voice
 RACINE = Path(__file__).parent.parent
 load_dotenv(RACINE / ".env")
 TAILLE_AUDIO_MAX = 20 * 1024 * 1024
+QUESTION_MAX = 2000  # environ deux minutes de parole
 DELAI_VOIX_S = 8
 DELAI_GEMINI_S = float(os.getenv("GEMINI_DELAI_S") or 8)
 REPONSE_MONTANT_NON_VERIFIE = ("Je préfère ne pas vous annoncer un montant que je n'ai pas vérifié. "
-                               "Donnez-moi vos dates, le type de chambre et le nombre de personnes, "
-                               "et je calculerai un devis officiel.")
+                               "Seuls les montants d'un devis officiel font foi. Pour en calculer un nouveau, "
+                               "précisez-moi vos dates, la chambre et le nombre de personnes.")
 
 
 class Memoire(OrderedDict):
@@ -75,16 +76,21 @@ def jeton_interne(x_internal_token: str = Header("")):
         raise HTTPException(401, "Jeton interne invalide.")
 
 
+def session_de(session_id: str) -> dict:
+    return SESSIONS.ouvrir(session_id, {"question": "", "precedente": "", "montants": set()})
+
+
 def tour_de(turn_id: str) -> dict:
-    return TOURS.ouvrir(turn_id, {"session": "", "outils": [], "sources": [], "devis": None, "rag_ms": 0, "outils_ms": 0})
+    return TOURS.ouvrir(turn_id, {"session": "", "outils": [], "sources": [], "rag_ms": 0, "outils_ms": 0})
 
 
 @app.post("/rag/search", dependencies=[Depends(jeton_interne)])
 def rag_search(question: str = Body(), sessionId: str = Body(), turnId: str = Body()):
     debut = time.perf_counter()
-    session = SESSIONS.ouvrir(sessionId, {"precedente": "", "montants": set()})
+    session = session_de(sessionId)
+    if question != session["question"]:  # « Réessayer » renvoie la même question : elle garde son contexte
+        session["precedente"], session["question"] = session["question"], question
     extraits = ETAT["rag"].chercher(question, session["precedente"])
-    session["precedente"] = question
     tour = tour_de(turnId)
     tour["sources"] = extraits
     tour["rag_ms"] = round((time.perf_counter() - debut) * 1000)
@@ -124,9 +130,9 @@ def outil_prix(p: dict = Body(), x_turn_id: str = Header(), x_session_id: str = 
         p.get("type_chambre"), p.get("arrivee"), p.get("depart"), int(p.get("adultes")),
         int(p.get("enfants") or 0), vrai(p.get("petit_dejeuner")), int(p.get("trajets_transfert") or 0)))
     if sortie["succes"]:
-        TOURS[x_turn_id]["devis"] = sortie
-        session = SESSIONS.ouvrir(x_session_id, {"precedente": "", "montants": set()})
-        session["montants"] |= {int(n) for n in re.findall(r"\d+", json.dumps(sortie["lignes"]))} | {sortie["total"]}
+        lignes = sortie["lignes"]
+        session_de(x_session_id)["montants"] |= {sortie["total"]} | {abs(l["montant"]) for l in lignes} | {
+            _nombre(m) for l in lignes for m in MONTANT.findall(l["libelle"])}
     return sortie
 
 
@@ -162,7 +168,9 @@ def _nombre(brut: str) -> int:
     return int(re.sub(r"\D", "", brut) or 0)
 
 
-MONTANT = re.compile(r"(\d[\d\s\u00a0\u202f.,]*)\s*(?:MAD|DH|dirhams?|€|euros?)", re.I)
+# « en 2027, 17 125 MAD » : seuls les groupes de trois chiffres prolongent un nombre.
+MONTANT = re.compile(r"(?<!\d)(\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
+                     r"\s*(?:MAD|DH|dirhams?|€|EUR\b|euros?|\$|USD|dollars?)", re.I)
 # « cinq cents dirhams » : un montant en lettres n'est pas vérifiable, il est donc refusé.
 MONTANT_EN_LETTRES = re.compile(r"\b((?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|"
                                 r"vingts?|trente|quarante|cinquante|soixante|cents?|mille|un|et)(?:[\s-]+))+(?:MAD|dirhams?|euros?)", re.I)
@@ -185,7 +193,7 @@ async def api_transcribe(audio: UploadFile):
     if len(contenu) > TAILLE_AUDIO_MAX:
         raise HTTPException(413, "Fichier audio trop volumineux (20 Mo maximum).")
     if len(contenu) < 1000:
-        raise HTTPException(422, "Enregistrement trop court. Maintenez la parole quelques secondes.")
+        raise HTTPException(422, "Enregistrement trop court. Parlez pendant quelques secondes.")
     debut = time.perf_counter()
     try:
         texte = await voice.transcrire(ETAT["http"], contenu, audio.filename or "audio.webm")
@@ -197,7 +205,7 @@ async def api_transcribe(audio: UploadFile):
 
 
 class Question(BaseModel):
-    message: str = Field(min_length=1, max_length=1000)
+    message: str = Field(min_length=1)
     sessionId: str = Field(pattern=r"^[A-Za-z0-9-]{8,64}$")
 
 
@@ -211,6 +219,8 @@ def qr_base64(texte: str) -> str:
 
 @app.post("/api/chat")
 async def api_chat(q: Question):
+    if len(q.message) > QUESTION_MAX:
+        raise HTTPException(422, f"Votre question est trop longue ({QUESTION_MAX} caractères au maximum). Raccourcissez-la avec le crayon.")
     turn_id = secrets.token_hex(8)
     tour = tour_de(turn_id)
     debut = time.perf_counter()
@@ -224,7 +234,9 @@ async def api_chat(q: Question):
             raise ValueError("réponse vide")
     except httpx.ConnectError:
         raise HTTPException(502, "n8n ne répond pas. Vérifiez qu'il est démarré et que le workflow est publié.")
-    except (httpx.HTTPError, KeyError, ValueError, AttributeError):
+    except (httpx.HTTPError, KeyError, ValueError, AttributeError) as e:
+        if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (403, 404):
+            raise HTTPException(502, "Le workflow n8n n'est pas publié. Fermez l'application, puis relancez scripts/installer_n8n.py.")
         raise HTTPException(502, "Le concierge est momentanément indisponible (quota ou réseau). Réessayez dans une minute.")
     total_ms = round((time.perf_counter() - debut) * 1000)
 
@@ -232,9 +244,11 @@ async def api_chat(q: Question):
     if suspects:
         reponse = REPONSE_MONTANT_NON_VERIFIE
     tour["reponse"] = reponse
-    devis = tour["devis"]
-    return {"turnId": turn_id, "reponse": reponse, "outils": tour["outils"], "sources": tour["sources"],
-            "devis": devis and {**devis, "qr": qr_base64(hotel.texte_devis(devis))},
+    # Un devis par chambre : le dernier calcul remplace les précédents.
+    calculs = {o["sortie"]["chambre"]: o["sortie"] for o in tour["outils"] if o["nom"] == "calculer_prix_sejour" and o["sortie"]["succes"]}
+    devis = [{**d, "qr": qr_base64(hotel.texte_devis(d))} for d in calculs.values()]
+    return {"turnId": turn_id, "demarrage": DEMARRAGE, "reponse": reponse, "outils": tour["outils"], "sources": tour["sources"],
+            "devis": devis[-1] if devis else None, "tous_devis": devis,
             "garde_fou": {"montants_bloques": suspects},
             "latences": {"rag_ms": tour["rag_ms"], "outils_ms": tour["outils_ms"],
                          "llm_ms": max(0, total_ms - tour["rag_ms"] - tour["outils_ms"])}}

@@ -47,7 +47,7 @@
             {
               "id": "c1",
               "leftValue": "={{ $json.body.message }}",
-              "rightValue": "/(parler|joindre|contacter|appeler|passe[rz][- ]moi).{0,20}(humain|quelqu.un|vraie personne|conseill|responsable|directeur|directrice|manager|gérant|réception)|parler à une personne|plainte|réclamation|urgence|malaise|blessé|incendie|inadmissible|scandaleux|une honte|en colère|furieu|service est nul/i",
+              "rightValue": "/(parler|joindre|contacter|appeler|passe[rz][- ]moi|me passer|(relation|contact) avec).{0,20}(humain|quelqu.un|vraie personne|(?<!me )conseill(er|ère)\\b|agent\\b|employé|responsable|directeur|directrice|manager|gérant|réception)|voir (un|une|le|la|votre) (responsable|directeur|directrice|manager|gérant)|parler à une personne|pas parler à un robot|(veux|voudrais|préfère) un humain|plainte|me plaindre|réclamation|(?<!cas d.)urgence|(?<!pas )urgent|au secours|ambulance|(appelez|besoin d).{0,6}médecin|pompier|il y a le feu|évanoui|malaise|blessé|(?<!cas d.)incendie|inadmissible|scandal|une honte|en colère|furieu|service est nul/i",
               "operator": {
                 "type": "string",
                 "operation": "regex"
