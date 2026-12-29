@@ -1,68 +1,126 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-theme="sombre">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Palais Zafir · Conciergerie vocale</title>
 <link rel="icon" href="/static/etoile.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="preload" href="/static/police/google-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body data-etat="repos">
+<svg width="0" height="0" class="cache" aria-hidden="true">
+  <symbol id="i-micro" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3ZM6 11.5a6 6 0 0 0 12 0M12 17.5V21"/></symbol>
+  <symbol id="i-envoi" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-attente" viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 1-8 8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></symbol>
+  <symbol id="i-suite" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-tasse" viewBox="0 0 24 24"><path d="M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4ZM16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8.500 3.500v2M12.500 3.500v2"/></symbol>
+  <symbol id="i-date" viewBox="0 0 24 24"><rect x="4" y="5.500" width="16" height="14.500" rx="2"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/></symbol>
+  <symbol id="i-devis" viewBox="0 0 24 24"><path d="M6 3.500h12v17l-3-2-3 2-3-2-3 2ZM9 8.500h6M9 12.500h6"/></symbol>
+  <symbol id="i-animal" viewBox="0 0 24 24"><path d="M8 17c0-2.500 2-4.500 4-4.500s4 2 4 4.500c0 1.700-1.500 2.500-4 2.500S8 18.700 8 17Z"/><circle cx="6" cy="11" r="1.600"/><circle cx="10" cy="7" r="1.600"/><circle cx="14" cy="7" r="1.600"/><circle cx="18" cy="11" r="1.600"/></symbol>
+  <symbol id="i-humain" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.800"/><path d="M5 20c.6-4 3.400-6 7-6s6.400 2 7 6"/></symbol>
+</svg>
+<div class="aurore" aria-hidden="true"></div>
+
 <header>
-  <img src="/static/etoile.svg" alt="" width="34" height="34">
-  <div class="marque"><strong>Palais Zafir</strong><span>Marrakech · Conciergerie vocale</span></div>
+  <img src="/static/etoile.svg" alt="" width="30" height="30">
+  <strong class="marque">Palais Zafir</strong>
+  <span class="sous-marque">Conciergerie vocale</span>
   <span id="service" class="service" role="status">Vérification…</span>
-  <button id="nouvelle" class="discret" type="button">Nouvelle conversation</button>
-  <button id="theme" class="discret" type="button" aria-label="Changer de thème clair ou sombre">Thème</button>
+  <button id="theme" class="rond" type="button" aria-label="Changer de thème clair ou sombre" title="Thème clair ou sombre"><svg><use href="#i-theme"/></svg></button>
+  <button id="nouvelle" class="pilule" type="button">Nouvelle conversation</button>
 </header>
 
-<main>
-  <section class="conversation" aria-label="Conversation">
+<div class="fenetre">
+  <nav aria-label="Raccourcis et historique">
+    <h2>Essayer</h2>
+    <div class="essais">
+      <button type="button" data-question="À quelle heure est servi le petit-déjeuner ?"><svg><use href="#i-tasse"/></svg>Petit-déjeuner</button>
+      <button type="button" data-question="Avez-vous une chambre pour deux adultes du 10 au 13 février 2027 ?"><svg><use href="#i-date"/></svg>Disponibilités</button>
+      <button type="button" data-question="Quel est le prix de la Chambre Deluxe Patio pour deux adultes du 10 au 13 février 2027, avec le petit-déjeuner ?"><svg><use href="#i-devis"/></svg>Prix d'un séjour</button>
+      <button type="button" data-question="Puis-je venir avec mon chien ?"><svg><use href="#i-animal"/></svg>Animaux</button>
+      <button type="button" data-question="Je veux parler à un responsable."><svg><use href="#i-humain"/></svg>Joindre la réception</button>
+    </div>
+    <h2>Historique</h2>
+    <div id="historique"><p class="vide">Vos questions s'afficheront ici.</p></div>
+    <p class="mention">Hôtel fictif, projet de démonstration.</p>
+  </nav>
+
+  <main aria-label="Conversation">
     <div id="fil" aria-live="polite">
       <div id="accueil">
-        <h1>Bienvenue au Palais Zafir</h1>
-        <p>Appuyez sur l'étoile, posez votre question à voix haute, puis appuyez de nouveau pour l'envoyer.</p>
+        <h1>Que puis-je faire pour vous ?</h1>
+        <p>Appuyez sur Parler et posez votre question à voix haute, ou choisissez un exemple.</p>
         <div class="exemples">
-          <button type="button">À quelle heure est servi le petit-déjeuner ?</button>
-          <button type="button">Avez-vous une chambre pour deux personnes du 10 au 13 février 2027 ?</button>
-          <button type="button">Puis-je venir avec mon chien ?</button>
+          <button type="button" data-question="Avez-vous une chambre pour deux adultes du 10 au 13 février 2027 ?">
+            <svg viewBox="0 0 300 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs><linearGradient id="nuit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1a4a"/><stop offset="1" stop-color="#3a55c4"/></linearGradient>
+              <linearGradient id="lueur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7c65a"/><stop offset="1" stop-color="#d9683c"/></linearGradient></defs>
+              <path fill="url(#nuit)" d="M0 0h300v260H0z"/><circle cx="196" cy="52" r="17" fill="#f3ead2"/><circle cx="204" cy="47" r="15" fill="#132358"/>
+              <path fill="#22357f" d="M0 118h300v142H0z"/><path fill="#2f47a3" d="M0 118h300v7H0z"/>
+              <g fill="url(#lueur)"><path id="arc" d="M38 236v-52c-9-13-2-32 17-40 19 8 26 27 17 40v52Z"/><use href="#arc" x="66"/><use href="#arc" x="132"/><use href="#arc" x="198"/></g>
+              <path fill="#0d1535" d="M0 0h300v260h-54V140c17-30 0-84-96-112C54 56 37 110 54 140v120H0z" opacity=".92"/>
+              <path fill="none" stroke="#5a74e0" stroke-width="2" d="M54 260V140C37 110 54 56 150 28c96 28 113 82 96 112v120"/>
+              <path fill="#0a1028" d="M0 232h300v28H0z" opacity=".6"/>
+            </svg>
+            <span class="legende"><b>Disponibilités</b>Trouver une chambre libre<svg><use href="#i-suite"/></svg></span>
+          </button>
+          <button type="button" data-question="Quel est le prix de la Chambre Deluxe Patio pour deux adultes du 10 au 13 février 2027, avec le petit-déjeuner ?">
+            <svg viewBox="0 0 300 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs><pattern id="points" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.300" fill="#8ab4f8" opacity=".55"/></pattern></defs>
+              <path fill="#0a0c12" d="M0 0h300v260H0z"/><path fill="url(#points)" d="M0 0h300v260H0z"/>
+              <g transform="rotate(-7 150 120)"><path fill="#04050a" opacity=".6" d="M97 34h122v190H97z"/><path fill="#f4f1ea" d="M89 22h122v184l-12-8-12 8-13-8-12 8-12-8-12 8-12-8-13 8-12-8-12 8z"/>
+                <path fill="#2740b8" d="M103 38h52v7h-52z"/><path fill="#b9b5ab" d="M103 58h60v4h-60zM103 70h48v4h-48zM103 82h54v4h-54zM180 58h17v4h-17zM184 70h13v4h-13zM182 82h15v4h-15z"/><path fill="#161b33" d="M103 96h94v1.500h-94zM103 104h34v6h-34zM167 104h30v6h-30z"/>
+                <path fill="#161b33" fill-rule="evenodd" d="M122 122h18v18h-18zm4 4v10h10v-10zM160 122h18v18h-18zm4 4v10h10v-10zM122 160h18v18h-18zm4 4v10h10v-10zM146 122h5v5h-5zM151 130h5v5h-5zM144 138h6v6h-6zM124 146h6v6h-6zM134 148h6v6h-6zM146 150h7v7h-7zM158 146h6v6h-6zM168 148h10v5h-10zM146 164h6v6h-6zM156 160h6v8h-6zM166 158h6v6h-6zM160 172h8v6h-8zM172 168h6v10h-6zM146 174h8v4h-8z"/></g>
+            </svg>
+            <span class="legende"><b>Devis avec QR code</b>Calculer le prix d'un séjour<svg><use href="#i-suite"/></svg></span>
+          </button>
+          <button type="button" data-question="À quelle heure est servi le petit-déjeuner ?">
+            <svg viewBox="0 0 300 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs><pattern id="zellige" width="76" height="76" patternUnits="userSpaceOnUse" patternTransform="translate(-2 -18)"><path fill="#0f4f5c" d="M0 0h76v76H0z"/>
+                <g id="et"><path fill="#e9e2d0" d="M14 14h48v48H14z"/><path fill="#e9e2d0" d="m38 4 34 34-34 34L4 38z"/><path fill="#2740b8" d="M19 19h38v38H19z"/><path fill="#2740b8" d="m38 11 27 27-27 27-27-27z"/><path fill="#1a8a86" d="M27 27h22v22H27z"/><path fill="#1a8a86" d="m38 22.500 15.500 15.500L38 53.500 22.500 38z"/><circle cx="38" cy="38" r="5.500" fill="#f0b429"/></g>
+                <path fill="#c8553d" d="m0-11 11 11L0 11-11 0zM76-11 87 0 76 11 65 0zM0 65l11 11L0 87-11 76zM76 65l11 11-11 11-11-11z"/></pattern>
+              <linearGradient id="ombre" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#05070d" stop-opacity="0"/><stop offset="1" stop-color="#05070d" stop-opacity=".78"/></linearGradient></defs>
+              <path fill="url(#zellige)" d="M0 0h300v260H0z"/><path fill="url(#ombre)" d="M0 0h300v260H0z"/>
+            </svg>
+            <span class="legende"><b>Vie à l'hôtel</b>Horaires du petit-déjeuner<svg><use href="#i-suite"/></svg></span>
+          </button>
         </div>
       </div>
     </div>
 
     <div class="commande">
       <p id="erreur" role="alert" hidden></p>
-      <canvas id="onde" width="640" height="48" aria-hidden="true"></canvas>
-      <button id="micro" type="button" aria-label="Parler au concierge">
-        <svg viewBox="0 0 100 100" aria-hidden="true">
-          <g class="etoile"><rect x="19" y="19" width="62" height="62" rx="3"/><rect x="19" y="19" width="62" height="62" rx="3" transform="rotate(45 50 50)"/></g>
-          <g class="picto-micro"><rect x="43" y="32" width="14" height="24" rx="7"/><path d="M37 49a13 13 0 0 0 26 0M50 62v7M43 69h14"/></g>
-          <rect class="picto-stop" x="41" y="41" width="18" height="18" rx="2"/>
-        </svg>
-      </button>
-      <p id="etat" role="status">Appuyez pour parler</p>
       <form id="saisie">
         <label class="cache" for="texte">Votre question</label>
-        <input id="texte" maxlength="1000" autocomplete="off" placeholder="Ou écrivez votre question">
-        <button type="submit">Envoyer</button>
-        <label class="bouton" for="fichier">Importer un audio</label>
-        <input id="fichier" class="cache" type="file" accept="audio/*">
+        <input id="texte" maxlength="1000" autocomplete="off" placeholder="Écrivez votre question">
+        <canvas id="onde" width="900" height="60" aria-hidden="true"></canvas>
+        <div class="actions">
+          <input id="fichier" class="cache" type="file" accept="audio/*">
+          <label class="rond" for="fichier" title="Importer un audio"><svg><use href="#i-plus"/></svg><span class="cache">Importer un audio</span></label>
+          <p id="etat" role="status">Appuyez pour parler</p>
+          <button id="envoyer" class="rond" type="submit" aria-label="Envoyer le texte" title="Envoyer le texte"><svg><use href="#i-envoi"/></svg></button>
+          <button id="micro" type="button"><svg aria-hidden="true"><use id="micro-icone" href="#i-micro"/></svg><span id="micro-texte">Parler</span></button>
+        </div>
       </form>
     </div>
-  </section>
+  </main>
 
   <aside aria-label="Détails techniques de la dernière réponse">
-    <h2>Devis</h2>
-    <div id="devis"><p class="vide">Le devis et son QR code apparaîtront ici.</p></div>
-    <h2>Outils appelés</h2>
-    <div id="outils"><p class="vide">Aucun outil appelé pour l'instant.</p></div>
-    <h2>Sources consultées</h2>
-    <div id="sources"><p class="vide">Les extraits de documents utilisés apparaîtront ici.</p></div>
-    <h2>Temps de réponse</h2>
-    <dl id="latences"><p class="vide">Mesuré à chaque question.</p></dl>
+    <details class="bloc" open><summary><h2>Devis</h2></summary>
+      <div id="devis"><p class="vide">Le devis et son QR code apparaîtront ici.</p></div></details>
+    <details class="bloc" open><summary><h2>Outils appelés</h2></summary>
+      <div id="outils"><p class="vide">Aucun outil appelé pour l'instant.</p></div></details>
+    <details class="bloc" open><summary><h2>Sources consultées</h2></summary>
+      <div id="sources"><p class="vide">Les extraits de documents utilisés apparaîtront ici.</p></div></details>
+    <details class="bloc" open><summary><h2>Temps de réponse</h2></summary>
+      <dl id="latences"><p class="vide">Mesuré à chaque question.</p></dl></details>
   </aside>
-</main>
+</div>
 <audio id="lecteur"></audio>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=3"></script>
 </body>
 </html>

@@ -2,6 +2,7 @@ const $ = (id) => document.getElementById(id);
 const lecteur = $("lecteur");
 const TEXTES = { repos: "Appuyez pour parler", ecoute: "Je vous écoute… appuyez pour envoyer",
   reflexion: "Un instant, je me renseigne…", parole: "Appuyez pour interrompre" };
+const BOUTON = { repos: ["Parler", "micro"], ecoute: ["Envoyer", "envoi"], reflexion: ["Patientez", "attente"], parole: ["Interrompre", "stop"] };
 const DUREE_MAX_MS = 60000;
 
 let session = crypto.randomUUID();
@@ -13,7 +14,8 @@ function changerEtat(nouveau) {
   document.body.dataset.etat = nouveau;
   $("etat").textContent = TEXTES[nouveau];
   $("micro").disabled = nouveau === "reflexion";
-  $("micro").setAttribute("aria-label", nouveau === "repos" ? "Parler au concierge" : TEXTES[nouveau]);
+  $("micro-texte").textContent = BOUTON[nouveau][0];
+  $("micro-icone").setAttribute("href", "#i-" + BOUTON[nouveau][1]);
 }
 function erreur(message) { $("erreur").textContent = message || ""; $("erreur").hidden = !message; }
 
@@ -47,7 +49,7 @@ async function ecouter() {
     clearTimeout(minuterie);
     flux.getTracks().forEach((p) => p.stop());
     contexteAudio.close();
-    $("micro").style.removeProperty("--volume");
+    document.body.style.removeProperty("--volume");
     traiterAudio(new File(morceaux, "question.webm", { type: enregistreur.mimeType }));
   };
   enregistreur.start();
@@ -62,7 +64,7 @@ function dessinerOnde(flux) {
   const analyse = contexteAudio.createAnalyser();
   contexteAudio.createMediaStreamSource(flux).connect(analyse);
   const donnees = new Uint8Array(analyse.fftSize), toile = $("onde"), c = toile.getContext("2d");
-  const couleur = getComputedStyle(document.documentElement).getPropertyValue("--bleu");
+  const couleur = getComputedStyle(document.documentElement).getPropertyValue("--accent");
   (function image() {
     if (etat !== "ecoute") return;
     analyse.getByteTimeDomainData(donnees);
@@ -75,7 +77,7 @@ function dessinerOnde(flux) {
       c.lineTo(x, toile.height / 2 + ecart * toile.height * 0.9);
     });
     c.stroke();
-    $("micro").style.setProperty("--volume", 1 + Math.min(crete, 0.5) * 0.4);
+    document.body.style.setProperty("--volume", Math.min(crete, 0.5).toFixed(2));  // l'aurore et le bouton suivent la voix
     requestAnimationFrame(image);
   })();
 }
@@ -106,7 +108,7 @@ async function traiterTexte(texte) {
 
 async function repondre(texte, debut, stt_ms) {
   const sessionDuTour = session;
-  ajouterBulle("client", texte, stt_ms === null ? "Écrit" : "Transcription de votre voix");
+  const question = ajouterBulle("client", texte, stt_ms === null ? "Vous, par écrit" : "Vous, transcription de votre voix");
   const r = await appeler("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message: texte, sessionId: session }) });
   if (sessionDuTour !== session) return;  // conversation réinitialisée entre-temps
@@ -114,10 +116,39 @@ async function repondre(texte, debut, stt_ms) {
   const bouton = el("button", "Réécouter", "reecouter");
   bouton.type = "button";
   bouton.onclick = () => { if (etat === "repos" || etat === "parole") lire(r); };
-  bulle.append(bouton);
+  const puce = el("em", resumer(r), "puce"), pied = el("div", "", "pied");
+  pied.append(puce, bouton);
+  bulle.append(pied);
+  bulle.scrollIntoView({ block: "end" });
+  ajouterHistorique(texte, question, r);
   afficherDetails(r);
   const avantVoix = performance.now();
-  await lire(r, () => afficherLatences({ ...r.latences, stt_ms, tts_ms: performance.now() - avantVoix, total: performance.now() - debut }));
+  await lire(r, () => {
+    r.mesures = { ...r.latences, stt_ms, tts_ms: performance.now() - avantVoix, total: performance.now() - debut };
+    puce.textContent = `Premier son en ${secondes(r.mesures.total)}, ${resumer(r)}`;
+    afficherLatences(r.mesures);
+  });
+}
+
+const secondes = (ms) => (ms / 1000).toFixed(1).replace(".", ",") + " s";
+const compter = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
+const resumer = (r) => `${compter(r.outils.length, "outil")}, ${compter(r.sources.length, "source")}`;
+
+/** Une question passée : un clic y revient et réaffiche ses outils, ses sources et ses temps. */
+function ajouterHistorique(texte, question, r) {
+  const b = el("button", texte);
+  b.type = "button";
+  b.title = texte;
+  const choisir = () => document.querySelectorAll("#historique button").forEach((x) => x.setAttribute("aria-current", x === b));
+  b.onclick = () => {
+    choisir();
+    question.scrollIntoView({ block: "start" });
+    afficherDetails(r);
+    if (r.mesures) afficherLatences(r.mesures);
+  };
+  $("historique").querySelector(".vide")?.remove();
+  $("historique").prepend(b);
+  choisir();
 }
 
 function lire(r, auPremierSon = () => {}) {
@@ -229,13 +260,13 @@ async function verifierService() {
 $("micro").onclick = () => etat === "repos" ? ecouter() : etat === "ecoute" ? arreterEcoute() : arreterLecture();
 $("saisie").onsubmit = (e) => { e.preventDefault(); const t = $("texte").value; if (etat === "repos" || etat === "parole") { $("texte").value = ""; traiterTexte(t); } };
 $("fichier").onchange = (e) => { const f = e.target.files[0]; if (f && etat !== "ecoute") traiterAudio(f); e.target.value = ""; };
-document.querySelectorAll(".exemples button").forEach((b) => { b.onclick = () => traiterTexte(b.textContent); });
+document.querySelectorAll("[data-question]").forEach((b) => { b.onclick = () => traiterTexte(b.dataset.question); });
 $("nouvelle").onclick = () => location.reload();  // nouvel identifiant de session = mémoire vide
 $("theme").onclick = () => {
   const sombre = document.documentElement.dataset.theme !== "sombre";
   document.documentElement.dataset.theme = sombre ? "sombre" : "clair";
-  localStorage.setItem("theme", sombre ? "sombre" : "clair");
+  localStorage.setItem("apparence", sombre ? "sombre" : "clair");
 };
-document.documentElement.dataset.theme = localStorage.getItem("theme") || "clair";
+document.documentElement.dataset.theme = localStorage.getItem("apparence") || "sombre";
 verifierService();
 setInterval(verifierService, 20000);
