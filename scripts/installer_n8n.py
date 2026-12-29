@@ -4,29 +4,12 @@ Usage : .venv\\Scripts\\python scripts\\installer_n8n.py   (à relancer après u
 """
 import json
 import os
-import re
-import secrets
-import shutil
 import subprocess
 import tempfile
 import urllib.error
 import urllib.request
 
-from commun import N8N, RACINE, URL_N8N, env_n8n, lancer_n8n, lire_env, n8n_pret
-
-
-def preparer_env():
-    chemin = RACINE / ".env"
-    if not chemin.exists():
-        shutil.copy(RACINE / ".env.example", chemin)
-    texte, valeurs = chemin.read_text(encoding="utf-8"), lire_env()
-    defauts = {"N8N_ENCRYPTION_KEY": secrets.token_hex(24), "INTERNAL_TOKEN": secrets.token_hex(24),
-               "N8N_OWNER_PASSWORD": "Zafir-" + secrets.token_urlsafe(9) + "7A",
-               "GROQ_API_KEY": os.getenv("GROQ_API_KEY", ""), "GEMINI_API_KEY": os.getenv("GEMINI_API_KEY", "")}
-    for nom, valeur in defauts.items():
-        if not valeurs.get(nom) and valeur:
-            texte = re.sub(rf"^{nom}=.*$", lambda _: f"{nom}={valeur}", texte, flags=re.M)
-    chemin.write_text(texte, encoding="utf-8")
+from commun import N8N, RACINE, URL_N8N, env_n8n, lancer_n8n, lire_env, n8n_pret, preparer_env
 
 
 def creer_compte(env: dict):
@@ -38,7 +21,7 @@ def creer_compte(env: dict):
     except urllib.error.HTTPError as e:
         if e.code != 400:
             raise
-        print("Compte n8n déjà présent.")
+        print("Compte n8n déjà présent : son mot de passe est celui du premier .env.")
 
 
 def cli(*arguments):
@@ -88,4 +71,4 @@ if __name__ == "__main__":
             n8n.terminate()
             n8n.wait(30)
     importer(lire_env())
-    print("Installation terminée. Lancez demarrer.bat")
+    print("Workflow importé et publié. Il sera actif au prochain lancement de demarrer.bat.")

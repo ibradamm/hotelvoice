@@ -1,7 +1,10 @@
 # Secrets
-.env
+.env*
+*.env
+!.env.example
 *.pem
-n8n/credentials*.json
+*.key
+*credentials*.json
 
 # Environnements et données locales
 .venv/
@@ -12,3 +15,7 @@ runtime/
 __pycache__/
 .pytest_cache/
 *.log
+*.sqlite
+*.zip
+*.7z
+*.rar

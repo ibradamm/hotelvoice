@@ -28,7 +28,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app import hotel, rag, voice
 
 RACINE = Path(__file__).parent.parent
-load_dotenv(RACINE / ".env")
+load_dotenv(RACINE / ".env", override=True)  # une ancienne clé enregistrée dans Windows ne doit pas l'emporter
 TAILLE_AUDIO_MAX = 20 * 1024 * 1024
 QUESTION_MAX = 2000  # environ deux minutes de parole
 DELAI_VOIX_S = 6
